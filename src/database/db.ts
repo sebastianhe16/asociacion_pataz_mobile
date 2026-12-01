@@ -524,13 +524,25 @@ async function migratePurchaseOrderStates(database: SQLite.SQLiteDatabase): Prom
           aprobado_por_nombre TEXT,
           fecha_revision TEXT,
           observacion_revision TEXT,
+          fecha_atendida TEXT,
           fecha_actualizacion TEXT NOT NULL,
           sync_status TEXT NOT NULL DEFAULT 'PENDING'
             CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK'))
         );
       `);
       await database.execAsync(
-        `INSERT INTO ordenes_compra_v2 SELECT * FROM ordenes_compra`,
+        `INSERT INTO ordenes_compra_v2 (
+          id, codigo_orden, proyecto_id, proyecto_nombre, almacen_destino_id,
+          solicitante_id, solicitante_nombre, justificacion, prioridad, estado,
+          items_json, fecha_solicitud, aprobado_por_nombre, fecha_revision,
+          observacion_revision, fecha_atendida, fecha_actualizacion, sync_status
+        )
+        SELECT
+          id, codigo_orden, proyecto_id, proyecto_nombre, almacen_destino_id,
+          solicitante_id, solicitante_nombre, justificacion, prioridad, estado,
+          items_json, fecha_solicitud, aprobado_por_nombre, fecha_revision,
+          observacion_revision, fecha_atendida, fecha_actualizacion, sync_status
+        FROM ordenes_compra`,
       );
       await database.execAsync('DROP TABLE ordenes_compra');
       await database.execAsync('ALTER TABLE ordenes_compra_v2 RENAME TO ordenes_compra');
