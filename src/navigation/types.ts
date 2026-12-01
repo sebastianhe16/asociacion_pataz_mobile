@@ -7,15 +7,26 @@ export type RootStackParamList = {
   Profile: undefined;
 };
 
+export interface MovementDispatchPrefill {
+  insumoId?: string;
+  quantity?: string;
+  destination?: string;
+}
+
 export type MainTabParamList = {
   Home: undefined;
-  Warehouses: {
-    initialView?: 'INVENTARIO' | 'ORDENES';
-    initialCategoryFilter?: 'Desbalances';
+  Requerimientos: {
     initialOrderFilter?: EstadoOrdenCompra;
     createOrder?: boolean;
+    deficitPrefill?: { insumoId: string; cantidad: number };
+  } | undefined;
+  Aportes: undefined;
+  Warehouses: {
+    initialCategoryFilter?: 'Desbalances';
     openMovement?: boolean;
+    movementPrefill?: MovementDispatchPrefill;
   } | undefined;
   Field: undefined;
+  Gobierno: undefined;
   Sync: undefined;
 };

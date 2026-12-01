@@ -64,6 +64,7 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* Brand */}
           <View style={styles.brand}>
             <View style={styles.logoFrame}>
               <Image
@@ -77,11 +78,9 @@ export default function LoginScreen() {
             <Text style={styles.brandSubtitle}>Gestión Logística y Campo</Text>
           </View>
 
+          {/* Form */}
           <View style={styles.formCard}>
-            <Text style={styles.title}>Bienvenido</Text>
-            <Text style={styles.description}>
-              Accede a tu espacio de trabajo en territorio.
-            </Text>
+            <Text style={styles.title}>Iniciar sesión</Text>
 
             <Text style={styles.inputLabel}>Correo institucional</Text>
             <View style={styles.inputContainer}>
@@ -173,20 +172,12 @@ export default function LoginScreen() {
             </Pressable>
           </View>
 
+          {/* Quick access */}
           <View style={styles.accessSection}>
-            <View style={styles.accessHeading}>
-              <View style={styles.accessHeadingText}>
-                <Text style={styles.accessTitle}>Acceso rápido</Text>
-                <Text style={styles.accessDescription}>
-                  Selecciona un perfil para completar los datos de acceso.
-                </Text>
-              </View>
-              <MaterialCommunityIcons
-                name="account-multiple-outline"
-                size={22}
-                color={colors.primary}
-              />
-            </View>
+            <Text style={styles.accessTitle}>Acceso rápido</Text>
+            <Text style={styles.accessDescription}>
+              Toca un perfil para completar los datos de acceso.
+            </Text>
             {mockUsers.map((account) => (
               <Pressable
                 accessibilityRole="button"
@@ -200,7 +191,6 @@ export default function LoginScreen() {
                 <View style={styles.accountCopy}>
                   <Text style={styles.accountName}>{account.nombreCompleto}</Text>
                   <Text style={styles.accountRole}>{account.rol}</Text>
-                  <Text style={styles.accountSite}>{account.sedeAsignada}</Text>
                 </View>
                 <MaterialCommunityIcons
                   name="chevron-right"
@@ -209,9 +199,6 @@ export default function LoginScreen() {
                 />
               </Pressable>
             ))}
-            <Text style={styles.accessNote}>
-              Perfiles disponibles en este dispositivo.
-            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -229,8 +216,9 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.xl,
     paddingBottom: spacing.xl,
     gap: spacing.lg,
   },
@@ -281,17 +269,11 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
-  },
-  description: {
     marginBottom: spacing.xs,
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
   },
   inputLabel: {
-    marginTop: spacing.xs,
     color: colors.text,
     fontSize: 12,
     fontWeight: '700',
@@ -352,16 +334,6 @@ const styles = StyleSheet.create({
   accessSection: {
     gap: spacing.sm,
   },
-  accessHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
-  },
-  accessHeadingText: {
-    flex: 1,
-    gap: 3,
-  },
   accessTitle: {
     color: colors.text,
     fontSize: 16,
@@ -370,9 +342,10 @@ const styles = StyleSheet.create({
   accessDescription: {
     color: colors.textSecondary,
     fontSize: 11,
+    marginBottom: spacing.xs,
   },
   accountCard: {
-    minHeight: 72,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -408,16 +381,5 @@ const styles = StyleSheet.create({
   accountRole: {
     color: colors.textSecondary,
     fontSize: 10,
-  },
-  accountSite: {
-    color: colors.accent,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  accessNote: {
-    color: colors.textSecondary,
-    fontSize: 10,
-    lineHeight: 15,
-    textAlign: 'center',
   },
 });

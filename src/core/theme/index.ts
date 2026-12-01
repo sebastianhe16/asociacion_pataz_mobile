@@ -37,3 +37,24 @@ export const spacing = {
   xl: 32,
   xxl: 40,
 } as const;
+
+/**
+ * Puntos de corte para la adaptación web. En nativo la app mantiene
+ * siempre el layout móvil original; en web el ancho de ventana define
+ * el nivel de despliegue (móvil, tablet, escritorio).
+ */
+export const breakpoints = {
+  tablet: 768,
+  desktop: 1024,
+} as const;
+
+export const layout = {
+  /** Ancho del marco de la app en tablet web. */
+  tabletFrameWidth: 740,
+  /** Ancho del marco de la app en escritorio web. */
+  desktopFrameWidth: 1280,
+  /** Ancho de la barra lateral de navegación en escritorio. */
+  sidebarWidth: 232,
+  /** Ancho máximo recomendado para formularios y tarjetas de modal. */
+  modalMaxWidth: 780,
+} as const;

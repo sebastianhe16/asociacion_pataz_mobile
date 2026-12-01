@@ -17,7 +17,7 @@ export async function getInventoryBalances(): Promise<InventoryBalance[]> {
   const requestedByItem = new Map<string, number>();
 
   for (const order of orders) {
-    if (order.estado !== 'PENDIENTE' && order.estado !== 'APROBADA') {
+    if (order.estado !== 'PENDIENTE' && order.estado !== 'APROBADA' && order.estado !== 'APROBADA_PARCIAL') {
       continue;
     }
     for (const item of order.items) {

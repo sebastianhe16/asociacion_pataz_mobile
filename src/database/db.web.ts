@@ -1,27 +1,35 @@
 import * as Crypto from 'expo-crypto';
 import type {
   Almacen,
+  AporteExterno,
   AprobarDecisionGerencialInput,
+  ConfirmacionAporteInput,
   DecisionGerencial,
+  DonorAccountabilityRow,
   EstadoConformidadEntrega,
   EstadoEnvio,
   EstadoOrdenCompra,
   FichaCampo,
   HitoTracking,
   Insumo,
+  IntegrityRiskRow,
   MotivoDiferenciaEntrega,
+  NuevaAporteExternoInput,
   NuevaFichaCampo,
   NuevaOrdenCompraInput,
   OrdenCompra,
   OrdenCompraItem,
   OrigenMovimiento,
+  OverstockAlertRow,
   ProyectoCampo,
   ProyectoCampoResumen,
+  ReviewDecisionOrdenCompra,
   SyncDashboardData,
   SyncEntityType,
   SyncLog,
   SyncQueueEntry,
   SyncStatus,
+  TerritorialDistributionRow,
   TipoMovimiento,
   WarehouseMovementRecord,
 } from '../core/types';
@@ -112,6 +120,7 @@ interface BrowserDatabaseState {
   fichas: FichaCampo[];
   ordenes: OrdenCompra[];
   decisiones: DecisionGerencial[];
+  aportes: AporteExterno[];
   syncLogs: SyncLog[];
 }
 
@@ -135,6 +144,13 @@ export interface DeliveryVerificationInput {
   cantidadEntregada: number;
   motivoDiferencia: MotivoDiferenciaEntrega | null;
   observacionEntrega: string | null;
+  /** Evidencia del Acta de Entrega (PDF 2) — capturada al llegar a destino */
+  entregaLatitud: number | null;
+  entregaLongitud: number | null;
+  entregaFotoUri: string | null;
+  entregaFirmaSvgPaths: string | null;
+  entregaReceptorNombre: string;
+  entregaReceptorDni: string;
 }
 
 let stateCache: BrowserDatabaseState | null = null;
@@ -147,44 +163,44 @@ const SEED_WAREHOUSES: Almacen[] = [
 ];
 
 const SEED_INVENTORY: (InventoryItem & { seedStock: number; seedMinimum: number })[] = [
-  { id: 'ins-papa-lavasen', codigo: 'AG-PAPA-325', nombre: 'Semillas de papa INIA-325', categoria: 'Agrícola', unidad: 'kg', stockActual: 240, stockMinimo: 50, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 240, seedMinimum: 50 },
-  { id: 'ins-palta-lavasen', codigo: 'AG-PALTA-HASS', nombre: 'Plantones de palta Hass', categoria: 'Agrícola', unidad: 'plantón', stockActual: 75, stockMinimo: 30, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 75, seedMinimum: 30 },
-  { id: 'ins-sulfato-pataz', codigo: 'SA-SULF-FER', nombre: 'Sulfato ferroso (suplemento contra anemia)', categoria: 'Salud', unidad: 'frasco', stockActual: 15, stockMinimo: 30, almacenId: 'alm-pataz', almacenNombre: 'Pataz', seedStock: 15, seedMinimum: 30 },
-  { id: 'ins-kit-pataz', codigo: 'ED-KIT-ESC', nombre: 'Kit escolar básico', categoria: 'Educación', unidad: 'kit', stockActual: 125, stockMinimo: 35, almacenId: 'alm-pataz', almacenNombre: 'Pataz', seedStock: 125, seedMinimum: 35 },
-  { id: 'ins-fertilizante-maranon', codigo: 'AG-FERT-ORG', nombre: 'Fertilizante orgánico', categoria: 'Agrícola', unidad: 'saco', stockActual: 72, stockMinimo: 20, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 72, seedMinimum: 20 },
-  { id: 'ins-planton-queuna-maranon', codigo: 'AG-QUE-PLT', nombre: 'Plantones de queuña', categoria: 'Agrícola', unidad: 'plantón', stockActual: 310, stockMinimo: 80, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 310, seedMinimum: 80 },
-  { id: 'ins-botiquin-lavasen', codigo: 'SA-BOT-PRI', nombre: 'Botiquín de primeros auxilios', categoria: 'Salud', unidad: 'unidad', stockActual: 20, stockMinimo: 8, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 20, seedMinimum: 8 },
-  { id: 'ins-kit-agua-maranon', codigo: 'ED-KIT-AGU', nombre: 'Kit de herramientas para agua y saneamiento', categoria: 'Educación', unidad: 'kit', stockActual: 14, stockMinimo: 5, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 14, seedMinimum: 5 },
+  { id: 'ins-papa-lavasen', codigo: 'AG-PAPA-325', nombre: 'Semillas de papa INIA-325', categoria: 'Agrícola', unidad: 'kg', stockActual: 240, stockMinimo: 50, costoUnitarioPen: 8.50, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 240, seedMinimum: 50 },
+  { id: 'ins-palta-lavasen', codigo: 'AG-PALTA-HASS', nombre: 'Plantones de palta Hass', categoria: 'Agrícola', unidad: 'plantón', stockActual: 75, stockMinimo: 30, costoUnitarioPen: 12.00, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 75, seedMinimum: 30 },
+  { id: 'ins-sulfato-pataz', codigo: 'SA-SULF-FER', nombre: 'Sulfato ferroso (suplemento contra anemia)', categoria: 'Salud', unidad: 'frasco', stockActual: 15, stockMinimo: 30, costoUnitarioPen: 6.80, almacenId: 'alm-pataz', almacenNombre: 'Pataz', seedStock: 15, seedMinimum: 30 },
+  { id: 'ins-kit-pataz', codigo: 'ED-KIT-ESC', nombre: 'Kit escolar básico', categoria: 'Educación', unidad: 'kit', stockActual: 125, stockMinimo: 35, costoUnitarioPen: 45.00, almacenId: 'alm-pataz', almacenNombre: 'Pataz', seedStock: 125, seedMinimum: 35 },
+  { id: 'ins-fertilizante-maranon', codigo: 'AG-FERT-ORG', nombre: 'Fertilizante orgánico', categoria: 'Agrícola', unidad: 'saco', stockActual: 72, stockMinimo: 20, costoUnitarioPen: 32.00, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 72, seedMinimum: 20 },
+  { id: 'ins-planton-queuna-maranon', codigo: 'AG-QUE-PLT', nombre: 'Plantones de queuña', categoria: 'Agrícola', unidad: 'plantón', stockActual: 310, stockMinimo: 80, costoUnitarioPen: 4.50, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 310, seedMinimum: 80 },
+  { id: 'ins-botiquin-lavasen', codigo: 'SA-BOT-PRI', nombre: 'Botiquín de primeros auxilios', categoria: 'Salud', unidad: 'unidad', stockActual: 20, stockMinimo: 8, costoUnitarioPen: 85.00, almacenId: 'alm-lavasen', almacenNombre: 'Lavasen', seedStock: 20, seedMinimum: 8 },
+  { id: 'ins-kit-agua-maranon', codigo: 'ED-KIT-AGU', nombre: 'Kit de herramientas para agua y saneamiento', categoria: 'Educación', unidad: 'kit', stockActual: 14, stockMinimo: 5, costoUnitarioPen: 120.00, almacenId: 'alm-maranon', almacenNombre: 'Marañón', seedStock: 14, seedMinimum: 5 },
 ];
 
 const SEED_PROJECTS: ProyectoCampo[] = [
-  { id: 'proy-salud-anemia', codigo: 'P01-SAL-ANEMIA', nombre: 'Prevención de anemia infantil', eje: 'Salud', caserio: 'Chagual' },
-  { id: 'proy-salud-familiar', codigo: 'P02-SAL-FAMILIA', nombre: 'Acompañamiento a familias saludables', eje: 'Salud', caserio: 'Nimpana' },
-  { id: 'proy-agri-papa', codigo: 'P03-AGR-PAPA', nombre: 'Fortalecimiento de cultivo de papa', eje: 'Agricultura', caserio: 'Lavasen' },
-  { id: 'proy-agri-frutales', codigo: 'P04-AGR-FRUTAL', nombre: 'Instalación de frutales altoandinos', eje: 'Agricultura', caserio: 'Marañón' },
-  { id: 'proy-educ-escuela', codigo: 'P05-EDU-ESCUELA', nombre: 'Apoyo a la educación rural', eje: 'Educación', caserio: 'Pataz' },
-  { id: 'proy-salud-nutricion', codigo: 'P06-SAL-NUTRI', nombre: 'Nutrición y desarrollo infantil temprano', eje: 'Salud', caserio: 'Suyubamba' },
-  { id: 'proy-salud-materna', codigo: 'P07-SAL-MATERNA', nombre: 'Salud materna y acompañamiento prenatal', eje: 'Salud', caserio: 'Vijus' },
-  { id: 'proy-salud-promotores', codigo: 'P08-SAL-PROMO', nombre: 'Formación de promotores comunitarios de salud', eje: 'Salud', caserio: 'Shicun' },
-  { id: 'proy-salud-bucal', codigo: 'P09-SAL-BUCAL', nombre: 'Jornadas de salud bucal comunitaria', eje: 'Salud', caserio: 'Chuquitambo' },
-  { id: 'proy-salud-adolescencia', codigo: 'P10-SAL-ADOLESCENCIA', nombre: 'Bienestar y salud para adolescentes', eje: 'Salud', caserio: 'Campamento' },
-  { id: 'proy-agri-semillas', codigo: 'P11-AGR-SEMILLAS', nombre: 'Producción local de semillas certificadas', eje: 'Agricultura', caserio: 'Cachica' },
-  { id: 'proy-agri-huertos', codigo: 'P12-AGR-HUERTOS', nombre: 'Huertos familiares y seguridad alimentaria', eje: 'Agricultura', caserio: 'Pías' },
-  { id: 'proy-agri-ganaderia', codigo: 'P13-AGR-GANADERIA', nombre: 'Mejoramiento de crianza de ganado menor', eje: 'Agricultura', caserio: 'Alacoto' },
-  { id: 'proy-agri-suelos', codigo: 'P14-AGR-SUELOS', nombre: 'Conservación de suelos y abonos orgánicos', eje: 'Agricultura', caserio: 'Vista Florida' },
-  { id: 'proy-agri-riego', codigo: 'P15-AGR-RIEGO', nombre: 'Riego tecnificado para agricultura familiar', eje: 'Agricultura', caserio: 'Huariracra' },
-  { id: 'proy-agri-forestal', codigo: 'P16-AGR-FORESTAL', nombre: 'Reforestación con especies nativas altoandinas', eje: 'Agricultura', caserio: 'Los Alisos' },
-  { id: 'proy-educ-lectura', codigo: 'P17-EDU-LECTURA', nombre: 'Lectura y comprensión en escuelas rurales', eje: 'Educación', caserio: 'Monchacap' },
-  { id: 'proy-educ-becas', codigo: 'P18-EDU-BECAS', nombre: 'Acompañamiento educativo y continuidad escolar', eje: 'Educación', caserio: 'Bella Aurora' },
-  { id: 'proy-educ-materiales', codigo: 'P19-EDU-MATERIALES', nombre: 'Acceso a materiales para aprendizaje', eje: 'Educación', caserio: 'Shorey Chico' },
-  { id: 'proy-educ-docentes', codigo: 'P20-EDU-DOCENTES', nombre: 'Fortalecimiento de capacidades docentes', eje: 'Educación', caserio: 'Nuevo Progreso' },
-  { id: 'proy-educ-digital', codigo: 'P21-EDU-DIGITAL', nombre: 'Recursos digitales para educación rural', eje: 'Educación', caserio: 'Tayabamba' },
-  { id: 'proy-agua-potable', codigo: 'P22-AGUA-POTABLE', nombre: 'Mejoramiento del acceso a agua segura', eje: 'Agua y saneamiento', caserio: 'La Soledad' },
-  { id: 'proy-agua-jass', codigo: 'P23-AGUA-JASS', nombre: 'Fortalecimiento de juntas administradoras de agua', eje: 'Agua y saneamiento', caserio: 'Cerro Grande' },
-  { id: 'proy-agua-saneamiento', codigo: 'P24-AGUA-SANEAMIENTO', nombre: 'Educación sanitaria y saneamiento familiar', eje: 'Agua y saneamiento', caserio: 'Huaylillas' },
-  { id: 'proy-agua-cloracion', codigo: 'P25-AGUA-CLORACION', nombre: 'Vigilancia de calidad y cloración de agua', eje: 'Agua y saneamiento', caserio: 'Shiracmaca' },
-  { id: 'proy-agua-mantenimiento', codigo: 'P26-AGUA-MANTENIMIENTO', nombre: 'Mantenimiento de sistemas de agua rural', eje: 'Agua y saneamiento', caserio: 'San Fernando' },
-  { id: 'proy-agua-higiene', codigo: 'P27-AGUA-HIGIENE', nombre: 'Prácticas saludables de higiene y manejo de residuos', eje: 'Agua y saneamiento', caserio: 'Caserío El Pozo' },
+  { id: 'proy-salud-anemia', codigo: 'P01-SAL-ANEMIA', nombre: 'Prevención de anemia infantil', eje: 'Salud', caserio: 'Chagual', presupuestoAsignadoPen: 12000 },
+  { id: 'proy-salud-familiar', codigo: 'P02-SAL-FAMILIA', nombre: 'Acompañamiento a familias saludables', eje: 'Salud', caserio: 'Nimpana', presupuestoAsignadoPen: 8500 },
+  { id: 'proy-agri-papa', codigo: 'P03-AGR-PAPA', nombre: 'Fortalecimiento de cultivo de papa', eje: 'Agricultura', caserio: 'Lavasen', presupuestoAsignadoPen: 18000 },
+  { id: 'proy-agri-frutales', codigo: 'P04-AGR-FRUTAL', nombre: 'Instalación de frutales altoandinos', eje: 'Agricultura', caserio: 'Marañón', presupuestoAsignadoPen: 22000 },
+  { id: 'proy-educ-escuela', codigo: 'P05-EDU-ESCUELA', nombre: 'Apoyo a la educación rural', eje: 'Educación', caserio: 'Pataz', presupuestoAsignadoPen: 15000 },
+  { id: 'proy-salud-nutricion', codigo: 'P06-SAL-NUTRI', nombre: 'Nutrición y desarrollo infantil temprano', eje: 'Salud', caserio: 'Suyubamba', presupuestoAsignadoPen: 9800 },
+  { id: 'proy-salud-materna', codigo: 'P07-SAL-MATERNA', nombre: 'Salud materna y acompañamiento prenatal', eje: 'Salud', caserio: 'Vijus', presupuestoAsignadoPen: 11000 },
+  { id: 'proy-salud-promotores', codigo: 'P08-SAL-PROMO', nombre: 'Formación de promotores comunitarios de salud', eje: 'Salud', caserio: 'Shicun', presupuestoAsignadoPen: 7500 },
+  { id: 'proy-salud-bucal', codigo: 'P09-SAL-BUCAL', nombre: 'Jornadas de salud bucal comunitaria', eje: 'Salud', caserio: 'Chuquitambo', presupuestoAsignadoPen: 6000 },
+  { id: 'proy-salud-adolescencia', codigo: 'P10-SAL-ADOLESCENCIA', nombre: 'Bienestar y salud para adolescentes', eje: 'Salud', caserio: 'Campamento', presupuestoAsignadoPen: 5500 },
+  { id: 'proy-agri-semillas', codigo: 'P11-AGR-SEMILLAS', nombre: 'Producción local de semillas certificadas', eje: 'Agricultura', caserio: 'Cachica', presupuestoAsignadoPen: 14000 },
+  { id: 'proy-agri-huertos', codigo: 'P12-AGR-HUERTOS', nombre: 'Huertos familiares y seguridad alimentaria', eje: 'Agricultura', caserio: 'Pías', presupuestoAsignadoPen: 10500 },
+  { id: 'proy-agri-ganaderia', codigo: 'P13-AGR-GANADERIA', nombre: 'Mejoramiento de crianza de ganado menor', eje: 'Agricultura', caserio: 'Alacoto', presupuestoAsignadoPen: 16000 },
+  { id: 'proy-agri-suelos', codigo: 'P14-AGR-SUELOS', nombre: 'Conservación de suelos y abonos orgánicos', eje: 'Agricultura', caserio: 'Vista Florida', presupuestoAsignadoPen: 8000 },
+  { id: 'proy-agri-riego', codigo: 'P15-AGR-RIEGO', nombre: 'Riego tecnificado para agricultura familiar', eje: 'Agricultura', caserio: 'Huariracra', presupuestoAsignadoPen: 25000 },
+  { id: 'proy-agri-forestal', codigo: 'P16-AGR-FORESTAL', nombre: 'Reforestación con especies nativas altoandinas', eje: 'Agricultura', caserio: 'Los Alisos', presupuestoAsignadoPen: 12000 },
+  { id: 'proy-educ-lectura', codigo: 'P17-EDU-LECTURA', nombre: 'Lectura y comprensión en escuelas rurales', eje: 'Educación', caserio: 'Monchacap', presupuestoAsignadoPen: 7000 },
+  { id: 'proy-educ-becas', codigo: 'P18-EDU-BECAS', nombre: 'Acompañamiento educativo y continuidad escolar', eje: 'Educación', caserio: 'Bella Aurora', presupuestoAsignadoPen: 9000 },
+  { id: 'proy-educ-materiales', codigo: 'P19-EDU-MATERIALES', nombre: 'Acceso a materiales para aprendizaje', eje: 'Educación', caserio: 'Shorey Chico', presupuestoAsignadoPen: 6500 },
+  { id: 'proy-educ-docentes', codigo: 'P20-EDU-DOCENTES', nombre: 'Fortalecimiento de capacidades docentes', eje: 'Educación', caserio: 'Nuevo Progreso', presupuestoAsignadoPen: 8000 },
+  { id: 'proy-educ-digital', codigo: 'P21-EDU-DIGITAL', nombre: 'Recursos digitales para educación rural', eje: 'Educación', caserio: 'Tayabamba', presupuestoAsignadoPen: 11000 },
+  { id: 'proy-agua-potable', codigo: 'P22-AGUA-POTABLE', nombre: 'Mejoramiento del acceso a agua segura', eje: 'Agua y saneamiento', caserio: 'La Soledad', presupuestoAsignadoPen: 32000 },
+  { id: 'proy-agua-jass', codigo: 'P23-AGUA-JASS', nombre: 'Fortalecimiento de juntas administradoras de agua', eje: 'Agua y saneamiento', caserio: 'Cerro Grande', presupuestoAsignadoPen: 18000 },
+  { id: 'proy-agua-saneamiento', codigo: 'P24-AGUA-SANEAMIENTO', nombre: 'Educación sanitaria y saneamiento familiar', eje: 'Agua y saneamiento', caserio: 'Huaylillas', presupuestoAsignadoPen: 14000 },
+  { id: 'proy-agua-cloracion', codigo: 'P25-AGUA-CLORACION', nombre: 'Vigilancia de calidad y cloración de agua', eje: 'Agua y saneamiento', caserio: 'Shiracmaca', presupuestoAsignadoPen: 9500 },
+  { id: 'proy-agua-mantenimiento', codigo: 'P26-AGUA-MANTENIMIENTO', nombre: 'Mantenimiento de sistemas de agua rural', eje: 'Agua y saneamiento', caserio: 'San Fernando', presupuestoAsignadoPen: 21000 },
+  { id: 'proy-agua-higiene', codigo: 'P27-AGUA-HIGIENE', nombre: 'Prácticas saludables de higiene y manejo de residuos', eje: 'Agua y saneamiento', caserio: 'Caserío El Pozo', presupuestoAsignadoPen: 7800 },
 ];
 
 function createEmptyState(): BrowserDatabaseState {
@@ -196,6 +212,7 @@ function createEmptyState(): BrowserDatabaseState {
     fichas: [],
     ordenes: [],
     decisiones: [],
+    aportes: [],
     syncLogs: [],
   };
 }
@@ -235,8 +252,30 @@ function readStoredState(): BrowserDatabaseState | null {
     throw new Error('Los datos locales del navegador tienen una estructura no compatible.');
   }
   const storedState = parsed as BrowserDatabaseState;
+  storedState.aportes = (storedState.aportes ?? []).map((aporte) => ({
+    ...aporte,
+    estado: aporte.estado ?? 'EN_CAMINO',
+    cantidadRecibida: aporte.cantidadRecibida ?? null,
+    almacenDestinoId: aporte.almacenDestinoId ?? aporte.almacenId ?? '',
+    almacenDestinoNombre: aporte.almacenDestinoNombre ?? aporte.almacenNombre ?? '',
+    nombreTransportista: aporte.nombreTransportista ?? null,
+    firmaTransportistaSvg: aporte.firmaTransportistaSvg ?? null,
+    syncStatus: aporte.syncStatus ?? 'PENDING',
+  }));
+  storedState.fichas = storedState.fichas.map((ficha) => ({
+    ...ficha,
+    avanceFisico: Number.isFinite(ficha.avanceFisico) ? ficha.avanceFisico : 0,
+    beneficiariosAtendidos: Number.isFinite(ficha.beneficiariosAtendidos) ? ficha.beneficiariosAtendidos : 0,
+    gastoValorizado: Number.isFinite(ficha.gastoValorizado) ? ficha.gastoValorizado : 0,
+    incidencia: ficha.incidencia ?? null,
+    fotoEvidenciaUri: ficha.fotoEvidenciaUri ?? null,
+  }));
+  storedState.ordenes = storedState.ordenes.map((order) => ({ ...order }));
   storedState.movimientos = storedState.movimientos.map((movement) => ({
     ...movement,
+    costoUnitarioAplicadoPen: Number.isFinite((movement as typeof movement & { costoUnitarioAplicadoPen?: number }).costoUnitarioAplicadoPen)
+      ? (movement as typeof movement & { costoUnitarioAplicadoPen?: number }).costoUnitarioAplicadoPen!
+      : 0,
     cantidadEntregada: movement.cantidadEntregada ?? null,
     diferenciaEntrega: Number.isFinite(movement.diferenciaEntrega) ? movement.diferenciaEntrega : 0,
     estadoConformidadEntrega: movement.estadoConformidadEntrega
@@ -384,6 +423,14 @@ export async function seedInitialData(): Promise<void> {
         estadoConformidadEntrega: 'PENDIENTE',
         motivoDiferencia: null,
         observacionEntrega: null,
+        costoUnitarioAplicadoPen: item.costoUnitarioPen ?? 0,
+        entregaLatitud: null,
+        entregaLongitud: null,
+        entregaFotoUri: null,
+        entregaFirmaSvgPaths: null,
+        entregaReceptorNombre: null,
+        entregaReceptorDni: null,
+        hashActaEntrega: null,
       }, item));
     }
   }
@@ -456,11 +503,10 @@ export async function seedInitialData(): Promise<void> {
         state.ordenes.push({
           ...seed,
           almacenDestinoNombre: warehouse.nombre,
-          solicitanteId: 'pataz-monitoreo-02',
+          solicitanteId: 'pataz-operario-02',
           solicitanteNombre: 'José Luis Sánchez Vega',
-          items: seed.items.map((item) => ({ ...item })),
+          items: seed.items.map((item) => ({ ...item, cantidadAprobada: item.cantidadAprobada ?? 0 })),
           fechaSolicitud: seededAt,
-          fechaAtendida: null,
           fechaActualizacion: seededAt,
           syncStatus: 'PENDING',
         });
@@ -474,7 +520,8 @@ export async function getPendingRecordCount(): Promise<number> {
   const state = getState();
   return state.movimientos.filter((item) => item.syncStatus !== 'SYNCED').length
     + state.fichas.filter((item) => item.syncStatus !== 'SYNCED').length
-    + state.ordenes.filter((item) => item.syncStatus === 'PENDING').length;
+    + state.ordenes.filter((item) => item.syncStatus === 'PENDING').length
+    + state.aportes.filter((item) => item.syncStatus !== 'SYNCED').length;
 }
 
 export async function getProjectCount(): Promise<number> {
@@ -508,6 +555,14 @@ export async function getPendingSyncPackages(limit = 20): Promise<PendingSyncPac
         entityType: 'ORDEN_COMPRA' as const,
         endpoint: '/api/v1/sisgeap/ordenes-compra',
       })),
+    ...state.aportes
+      .filter((item) => item.syncStatus !== 'SYNCED')
+      .map((item) => ({
+        id: item.id,
+        timestamp: item.fechaRegistro,
+        entityType: 'APORTE_EXTERNO' as const,
+        endpoint: '/api/v1/sisgeap/aportes-externos',
+      })),
   ];
   return entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(0, limit);
 }
@@ -518,7 +573,9 @@ export async function completeSyncPackage(item: PendingSyncPackage): Promise<voi
     ? state.movimientos.find((entry) => entry.id === item.id)
     : item.entityType === 'FICHA_CAMPO'
       ? state.fichas.find((entry) => entry.id === item.id)
-      : state.ordenes.find((entry) => entry.id === item.id);
+      : item.entityType === 'APORTE_EXTERNO'
+        ? state.aportes.find((entry) => entry.id === item.id)
+        : state.ordenes.find((entry) => entry.id === item.id);
   if (!row) {
     throw new Error('El registro de sincronización ya no existe en la base local.');
   }
@@ -570,11 +627,22 @@ export async function getSyncDashboardData(): Promise<SyncDashboardData> {
       timestamp: item.fechaActualizacion,
       syncStatus: item.syncStatus,
     })),
+    ...state.aportes
+      .filter((item) => item.syncStatus !== 'SYNCED')
+      .map((item) => ({
+        id: item.id,
+        entityType: 'APORTE_EXTERNO' as const,
+        title: `Aporte externo · ${item.inversorNombre}`,
+        detail: `${item.insumoNombre} · ${item.cantidad} ${item.insumoUnidad} · ${item.estado}`,
+        timestamp: item.fechaRegistro,
+        syncStatus: item.syncStatus,
+      })),
   ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   return {
     pendingMovementCount: movements.length,
     pendingFieldCount: fichas.length,
     pendingOrderCount: orders.length,
+    pendingAporteCount: state.aportes.filter((item) => item.syncStatus !== 'SYNCED').length,
     pendingApprovalOrderCount: state.ordenes.filter((item) => item.estado === 'PENDIENTE').length,
     queue,
   };
@@ -595,8 +663,8 @@ export async function createPurchaseOrder(
   input: NuevaOrdenCompraInput,
   actor: OrderActor,
 ): Promise<OrdenCompra> {
-  if (actor.roleKey !== 'CAMPO') {
-    throw new Error('Solo el personal de Campo puede crear requerimientos de compra.');
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede crear requerimientos de compra.');
   }
   const justification = input.justificacion.trim();
   const items = validateOrderItems(input.items);
@@ -626,14 +694,14 @@ export async function createPurchaseOrder(
   const year = new Date().getFullYear();
   const latest = state.ordenes
     .map((order) => order.codigoOrden)
-    .filter((code) => code.startsWith(`OC-${year}-`))
+    .filter((code) => code.startsWith(`REQ-${year}-`))
     .sort()
     .pop();
   const sequence = latest ? Number(latest.split('-').pop()) + 1 : 1;
   const timestamp = new Date().toISOString();
   const order: OrdenCompra = {
     id: Crypto.randomUUID(),
-    codigoOrden: `OC-${year}-${String(sequence).padStart(3, '0')}`,
+    codigoOrden: `REQ-${year}-${String(sequence).padStart(3, '0')}`,
     proyectoId: project.id,
     proyectoNombre: project.nombre,
     almacenDestinoId: warehouse.id,
@@ -648,7 +716,6 @@ export async function createPurchaseOrder(
     aprobadoPorNombre: null,
     fechaRevision: null,
     observacionRevision: null,
-    fechaAtendida: null,
     fechaActualizacion: timestamp,
     syncStatus: 'PENDING',
   };
@@ -659,16 +726,43 @@ export async function createPurchaseOrder(
 
 export async function reviewPurchaseOrder(
   orderId: string,
-  decision: 'APROBADA' | 'RECHAZADA',
+  decision: ReviewDecisionOrdenCompra,
   observation: string,
   actor: OrderActor,
+  adjustedItems?: OrdenCompraItem[],
 ): Promise<void> {
   if (actor.roleKey !== 'ADMIN') {
-    throw new Error('Solo Administración puede aprobar o rechazar órdenes.');
+    throw new Error('Solo el Administrador puede evaluar, aprobar o rechazar requerimientos.');
   }
   const order = getState().ordenes.find((item) => item.id === orderId && item.estado === 'PENDIENTE');
   if (!order) {
     throw new Error('La orden ya no está pendiente o no existe.');
+  }
+  if (decision === 'APROBADA_PARCIAL') {
+    if (!adjustedItems || adjustedItems.length === 0) {
+      throw new Error('Ajusta las cantidades para aprobar parcialmente la orden.');
+    }
+    const adjusted = order.items.map((original, index) => {
+      const requested = adjustedItems[index];
+      if (
+        !requested
+        || requested.nombre !== original.nombre
+        || !Number.isFinite(requested.cantidad)
+        || requested.cantidad <= 0
+        || requested.cantidad > original.cantidad
+      ) {
+        throw new Error(
+          `La cantidad de ${original.nombre} debe ser mayor que cero y no superar lo solicitado.`,
+        );
+      }
+      return { ...original, cantidad: requested.cantidad };
+    });
+    if (adjusted.every((item, index) => item.cantidad === order.items[index].cantidad)) {
+      throw new Error(
+        'La aprobación parcial requiere al menos una cantidad reducida; usa la aprobación total.',
+      );
+    }
+    order.items = adjusted;
   }
   const timestamp = new Date().toISOString();
   order.estado = decision;
@@ -680,20 +774,27 @@ export async function reviewPurchaseOrder(
   persistState();
 }
 
-export async function markPurchaseOrderAttended(orderId: string, actor: OrderActor): Promise<void> {
-  if (actor.roleKey !== 'CAMPO' && actor.roleKey !== 'LOGISTICA') {
-    throw new Error('Solo Campo o Logística pueden confirmar una orden atendida.');
+export async function markPurchaseOrderDispatched(orderId: string, actor: OrderActor): Promise<void> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede confirmar una orden despachada.');
   }
-  const order = getState().ordenes.find((item) => item.id === orderId && item.estado === 'APROBADA');
+  const order = getState().ordenes.find(
+    (item) => item.id === orderId
+      && (item.estado === 'APROBADA' || item.estado === 'APROBADA_PARCIAL'),
+  );
   if (!order) {
-    throw new Error('Solo se puede atender una orden aprobada que aún no haya sido procesada.');
+    throw new Error('Solo se puede despachar una orden aprobada.');
   }
   const timestamp = new Date().toISOString();
-  order.estado = 'ATENDIDA';
-  order.fechaAtendida = timestamp;
+  order.estado = 'DESPACHADA';
   order.fechaActualizacion = timestamp;
   order.syncStatus = 'PENDING';
   persistState();
+}
+
+/** @deprecated Use markPurchaseOrderDispatched */
+export async function markPurchaseOrderAttended(orderId: string, actor: OrderActor): Promise<void> {
+  return markPurchaseOrderDispatched(orderId, actor);
 }
 
 export async function getProjectSummaries(): Promise<ProyectoCampoResumen[]> {
@@ -703,13 +804,63 @@ export async function getProjectSummaries(): Promise<ProyectoCampoResumen[]> {
       const fichas = state.fichas.filter((form) => form.proyectoId === project.id);
       return {
         ...project,
+        presupuestoAsignadoPen: (project as typeof project & { presupuestoAsignadoPen?: number }).presupuestoAsignadoPen ?? 0,
         totalFichas: fichas.length,
         pendientesSync: fichas.filter((form) => form.syncStatus === 'PENDING').length,
         erroresSync: fichas.filter((form) => form.syncStatus === 'ERROR').length,
         fichasSincronizadas: fichas.filter((form) => form.syncStatus === 'SYNCED').length,
+        avancePromedio: fichas.length > 0
+          ? fichas.reduce((total, form) => total + (Number.isFinite(form.avanceFisico) ? form.avanceFisico : 0), 0) / fichas.length
+          : 0,
+        gastoValorizadoTotal: fichas.reduce(
+          (total, form) => total + (Number.isFinite(form.gastoValorizado) ? form.gastoValorizado : 0),
+          0,
+        ),
       };
     })
     .sort((a, b) => a.codigo.localeCompare(b.codigo));
+}
+
+export async function getProjectKPIs(): Promise<import('../core/types').ProyectoKPIs[]> {
+  const state = getState();
+  return state.proyectos.map((project) => {
+    const presupuesto = (project as typeof project & { presupuestoAsignadoPen?: number }).presupuestoAsignadoPen ?? 0;
+    // Monto valorizado: SALIDAs cuyo destino incluye el nombre del proyecto
+    const monto = state.movimientos
+      .filter((m) =>
+        m.tipo === 'SALIDA' &&
+        (m.destinoCaserio?.toLocaleLowerCase().includes(project.nombre.toLocaleLowerCase()) ?? false),
+      )
+      .reduce((total, m) => total + m.cantidad * (m.costoUnitarioAplicadoPen ?? 0), 0);
+
+    const fichas = state.fichas.filter((f) => f.proyectoId === project.id);
+    const pctAvance = fichas.length > 0
+      ? fichas.reduce((s, f) => s + (Number.isFinite(f.avanceFisico) ? f.avanceFisico : 0), 0) / fichas.length
+      : 0;
+    const pctEjecucion = presupuesto > 0 ? Math.min(100, (monto / presupuesto) * 100) : 0;
+    const brecha = pctEjecucion - pctAvance;
+
+    const ordenes = state.ordenes.filter((o) => o.proyectoId === project.id);
+    const atendidas = ordenes.filter((o) => ['APROBADA', 'APROBADA_PARCIAL', 'DESPACHADA'].includes(o.estado)).length;
+
+    return {
+      proyectoId: project.id,
+      proyectoNombre: project.nombre,
+      caserio: project.caserio,
+      eje: project.eje,
+      presupuestoAsignadoPen: presupuesto,
+      montoValorizadoDespachadoPen: monto,
+      pctEjecucionPresupuestal: pctEjecucion,
+      pctAvanceFisico: pctAvance,
+      brechaEficiencia: brecha,
+      alertaSobreejercicio: brecha > 20,
+      totalFichas: fichas.length,
+      totalBeneficiarios: fichas.reduce((s, f) => s + (Number.isFinite(f.beneficiariosAtendidos) ? f.beneficiariosAtendidos : 0), 0),
+      fillRatePct: ordenes.length > 0 ? Math.min(100, (atendidas / ordenes.length) * 100) : 0,
+      totalSolicitudes: ordenes.length,
+      solicitudesAtendidas: atendidas,
+    };
+  });
 }
 
 export async function approveManagerialDecision(
@@ -740,8 +891,13 @@ export async function approveManagerialDecision(
     if (!project || project.nombre.trim().length < 4 || project.caserio.trim().length < 2) {
       throw new Error('Completa el nombre del proyecto y el caserío de intervención.');
     }
-  } else if (input.tipo === 'REDISTRIBUCION_STOCK') {
-    throw new Error('La resolución de redistribución aún no está habilitada.');
+  } else if (
+    (input.tipo as string) === 'REDISTRIBUCION_STOCK'
+    || input.tipo === 'REASIGNACION_ENTRE_SEDES'
+    || input.tipo === 'RESOLUCION_CONFLICTO_STOCK'
+    || input.tipo === 'CIERRE_MERMA_ENTREGA'
+  ) {
+    // Not yet enabled in this release
   }
 
   const state = getState();
@@ -782,6 +938,7 @@ export async function approveManagerialDecision(
         nombre: project.nombre.trim(),
         eje: project.eje,
         caserio: project.caserio.trim(),
+        presupuestoAsignadoPen: 0,
       });
     } else if (difference >= 0 || input.cantidadInvolucrada > Math.abs(difference)) {
       throw new Error('El déficit cambió; actualiza el indicador antes de aprobar la compra.');
@@ -804,7 +961,13 @@ export async function approveManagerialDecision(
   return decision;
 }
 
-export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
+export async function insertFichaCampo(
+  input: NuevaFichaCampo,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
+): Promise<void> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede registrar fichas de avance.');
+  }
   const dni = input.beneficiarioDni.trim();
   const nombre = input.beneficiarioNombre.trim();
   const activity = input.actividadRealizada.trim();
@@ -816,6 +979,22 @@ export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
   }
   if (!activity) {
     throw new Error('Selecciona la actividad o asistencia realizada.');
+  }
+  if (
+    !Number.isFinite(input.avanceFisico)
+    || input.avanceFisico < 0
+    || input.avanceFisico > 100
+  ) {
+    throw new Error('El avance físico debe estar entre 0 y 100 %.');
+  }
+  if (!Number.isFinite(input.beneficiariosAtendidos) || input.beneficiariosAtendidos < 0) {
+    throw new Error('El número de beneficiarios no puede ser negativo.');
+  }
+  if (!Number.isFinite(input.gastoValorizado) || input.gastoValorizado < 0) {
+    throw new Error('El gasto valorizado no puede ser negativo.');
+  }
+  if (input.incidencia && input.incidencia.trim().length > 500) {
+    throw new Error('La incidencia no puede superar los 500 caracteres.');
   }
   if ((input.latitud !== null) !== (input.longitud !== null)) {
     throw new Error('Las coordenadas deben incluir latitud y longitud.');
@@ -836,6 +1015,11 @@ export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
     beneficiarioNombre: nombre,
     actividadRealizada: activity,
     observaciones: input.observaciones.trim(),
+    avanceFisico: input.avanceFisico,
+    beneficiariosAtendidos: input.beneficiariosAtendidos,
+    gastoValorizado: input.gastoValorizado,
+    incidencia: input.incidencia?.trim() || null,
+    fotoEvidenciaUri: input.fotoEvidenciaUri,
     latitud: input.latitud,
     longitud: input.longitud,
     timestamp: new Date().toISOString(),
@@ -987,7 +1171,13 @@ export async function findInventoryItemByCode(code: string): Promise<InventoryIt
 
 export async function registerWarehouseMovement(
   input: RegisterWarehouseMovementInput,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
 ): Promise<WarehouseMovementRecord> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error(
+      'Solo el Operario de Campo puede registrar entradas y salidas de almacén.',
+    );
+  }
   const responsible = input.responsable.trim();
   const destination = input.destinoCaserio.trim();
   const evidence = input.evidencia;
@@ -1099,6 +1289,14 @@ export async function registerWarehouseMovement(
     estadoConformidadEntrega: 'PENDIENTE',
     motivoDiferencia: null,
     observacionEntrega: null,
+    costoUnitarioAplicadoPen: item.costoUnitarioPen ?? 0,
+    entregaLatitud: null,
+    entregaLongitud: null,
+    entregaFotoUri: null,
+    entregaFirmaSvgPaths: null,
+    entregaReceptorNombre: null,
+    entregaReceptorDni: null,
+    hashActaEntrega: null,
   }, item);
   item.stockActual = newStock;
   state.movimientos.unshift(record);
@@ -1118,8 +1316,8 @@ export async function advanceShipmentTracking(
   actor: TrackingActor,
   delivery?: DeliveryVerificationInput,
 ): Promise<WarehouseMovementRecord> {
-  if (actor.roleKey !== 'ADMIN' && actor.roleKey !== 'LOGISTICA') {
-    throw new Error('Solo Administración o Logística puede actualizar el seguimiento.');
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede actualizar el seguimiento de envíos.');
   }
   const movement = getMovement(movementId);
   if (!movement || movement.tipo !== 'SALIDA' || !movement.estadoEnvio) {
@@ -1140,6 +1338,17 @@ export async function advanceShipmentTracking(
   }
   if (isFinalDelivery && !delivery) {
     throw new Error('Verifica la cantidad recibida antes de confirmar la entrega.');
+  }
+  if (isFinalDelivery && delivery) {
+    if (!delivery.entregaReceptorNombre.trim() || !/^\d{8}$/.test(delivery.entregaReceptorDni.trim())) {
+      throw new Error('Registra el nombre y DNI (8 dígitos) del responsable del proyecto que recibe.');
+    }
+    if (!delivery.entregaFirmaSvgPaths || !parseSignaturePaths(delivery.entregaFirmaSvgPaths)) {
+      throw new Error('Registra la firma del responsable del proyecto antes de confirmar la entrega.');
+    }
+    if ((delivery.entregaLatitud === null) !== (delivery.entregaLongitud === null)) {
+      throw new Error('Las coordenadas de entrega deben incluir latitud y longitud.');
+    }
   }
   if (!isFinalDelivery && delivery) {
     throw new Error('La verificación de recepción solo corresponde a la etapa de entrega final.');
@@ -1224,6 +1433,26 @@ export async function advanceShipmentTracking(
     movement.estadoConformidadEntrega = deliveryStatus ?? 'PENDIENTE';
     movement.motivoDiferencia = deliveryReason;
     movement.observacionEntrega = deliveryObservation;
+    movement.entregaLatitud = delivery?.entregaLatitud ?? null;
+    movement.entregaLongitud = delivery?.entregaLongitud ?? null;
+    movement.entregaFotoUri = delivery?.entregaFotoUri ?? null;
+    movement.entregaFirmaSvgPaths = delivery?.entregaFirmaSvgPaths ?? null;
+    movement.entregaReceptorNombre = delivery?.entregaReceptorNombre.trim() ?? null;
+    movement.entregaReceptorDni = delivery?.entregaReceptorDni.trim() ?? null;
+    if (delivery?.entregaFirmaSvgPaths) {
+      const item = getInventoryItem(movement.insumoId);
+      movement.hashActaEntrega = await createPassportHash({
+        id: `${movementId}-entrega`,
+        insumoCodigo: item?.codigo ?? '',
+        cantidad: deliveredAmount ?? 0,
+        almacenId: movement.almacenId,
+        receptorDni: delivery.entregaReceptorDni.trim(),
+        latitud: delivery.entregaLatitud,
+        longitud: delivery.entregaLongitud,
+        timestamp: updatedAt,
+        firmaSvgPaths: delivery.entregaFirmaSvgPaths,
+      });
+    }
   }
   movement.historialTrackingJson = JSON.stringify([...history, {
     estado: nextState,
@@ -1234,4 +1463,407 @@ export async function advanceShipmentTracking(
   }]);
   persistState();
   return movement;
+}
+
+function buildAporteView(
+  aporte: AporteExterno,
+  item: InventoryItem,
+  destWarehouse: { id: string; nombre: string } | null,
+): AporteExterno {
+  return {
+    ...aporte,
+    insumoNombre: item.nombre,
+    insumoUnidad: item.unidad,
+    almacenId: item.almacenId,
+    almacenNombre: item.almacenNombre,
+    almacenDestinoId: aporte.almacenDestinoId || item.almacenId,
+    almacenDestinoNombre: destWarehouse?.nombre ?? item.almacenNombre,
+  };
+}
+
+export async function getExternalContributions(): Promise<AporteExterno[]> {
+  const state = getState();
+  return state.aportes
+    .map((aporte) => {
+      const item = getInventoryItem(aporte.insumoId);
+      const dest = state.almacenes.find((a) => a.id === (aporte.almacenDestinoId || item?.almacenId));
+      return item ? buildAporteView(aporte, item, dest ?? null) : null;
+    })
+    .filter((aporte): aporte is AporteExterno => aporte !== null)
+    .sort((a, b) => (a.estado === b.estado
+      ? b.fechaRegistro.localeCompare(a.fechaRegistro)
+      : a.estado === 'EN_CAMINO' ? -1 : 1));
+}
+
+export async function registerExternalContribution(
+  input: NuevaAporteExternoInput,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
+): Promise<AporteExterno> {
+  if (actor.roleKey !== 'ADMIN') {
+    throw new Error('Solo el Administrador puede registrar aportes de inversores externos.');
+  }
+  const inversorNombre = input.inversorNombre.trim();
+  if (inversorNombre.length < 3) {
+    throw new Error('Ingresa el nombre del inversor o entidad externa.');
+  }
+  if (!Number.isFinite(input.cantidad) || input.cantidad <= 0) {
+    throw new Error('La cantidad del aporte debe ser mayor que cero.');
+  }
+  if (Number.isNaN(new Date(input.fechaEstimada).getTime())) {
+    throw new Error('Selecciona una fecha estimada de llegada válida.');
+  }
+  const item = getInventoryItem(input.insumoId);
+  if (!item) {
+    throw new Error('El insumo del aporte no existe en el catálogo local.');
+  }
+  const state = getState();
+  const destWarehouse = state.almacenes.find((a) => a.id === input.almacenDestinoId);
+  if (!destWarehouse) {
+    throw new Error('El almacén de destino no existe. Selecciona una sede válida.');
+  }
+
+  const aporte: AporteExterno = {
+    id: Crypto.randomUUID(),
+    inversorNombre,
+    insumoId: item.id,
+    insumoNombre: item.nombre,
+    insumoUnidad: item.unidad,
+    almacenId: item.almacenId,
+    almacenNombre: item.almacenNombre,
+    almacenDestinoId: destWarehouse.id,
+    almacenDestinoNombre: destWarehouse.nombre,
+    cantidad: input.cantidad,
+    cantidadRecibida: null,
+    fechaEstimada: input.fechaEstimada,
+    estado: 'EN_CAMINO',
+    registradoPorNombre: actor.nombreCompleto,
+    fechaRegistro: new Date().toISOString(),
+    confirmadoPorNombre: null,
+    nombreTransportista: null,
+    fechaConfirmacion: null,
+    evidenciaFotoUri: null,
+    firmaTransportistaSvg: null,
+    observaciones: input.observaciones?.trim() || null,
+    movimientoEntradaId: null,
+    syncStatus: 'PENDING',
+  };
+  state.aportes.unshift(aporte);
+  persistState();
+  return aporte;
+}
+
+export async function confirmExternalContribution(
+  aporteId: string,
+  confirmation: ConfirmacionAporteInput,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
+): Promise<AporteExterno> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede confirmar la recepción de aportes.');
+  }
+  if (!confirmation.nombreTransportista.trim()) {
+    throw new Error('Registra el nombre del transportista o representante que entregó el lote.');
+  }
+  const state = getState();
+  const aporte = state.aportes.find((entry) => entry.id === aporteId);
+  if (!aporte) {
+    throw new Error('El aporte seleccionado no existe en la base local.');
+  }
+  if (aporte.estado !== 'EN_CAMINO') {
+    throw new Error('El aporte ya fue confirmado o cancelado.');
+  }
+  if (
+    !Number.isFinite(confirmation.cantidadRecibida)
+    || confirmation.cantidadRecibida <= 0
+    || confirmation.cantidadRecibida > aporte.cantidad
+  ) {
+    throw new Error(
+      `La cantidad recibida debe estar entre 1 y ${aporte.cantidad} ${aporte.insumoUnidad}.`,
+    );
+  }
+  const isPartial = confirmation.cantidadRecibida < aporte.cantidad;
+  if (isPartial && !confirmation.observaciones?.trim()) {
+    throw new Error('Describe el motivo o la condición de la entrega parcial (observaciones obligatorias).');
+  }
+
+  const entrada = await registerWarehouseMovement(
+    {
+      tipo: 'ENTRADA',
+      origen: 'DONACION',
+      insumoId: aporte.insumoId,
+      cantidad: confirmation.cantidadRecibida,
+      responsable: actor.nombreCompleto,
+      destinoCaserio: '',
+    },
+    actor,
+  );
+
+  aporte.estado = isPartial ? 'ALMACENADO_PARCIAL' : 'ALMACENADO';
+  aporte.cantidadRecibida = confirmation.cantidadRecibida;
+  aporte.confirmadoPorNombre = actor.nombreCompleto;
+  aporte.nombreTransportista = confirmation.nombreTransportista.trim();
+  aporte.fechaConfirmacion = new Date().toISOString();
+  aporte.evidenciaFotoUri = confirmation.evidenciaFotoUri;
+  aporte.firmaTransportistaSvg = confirmation.firmaSvgPaths;
+  aporte.observaciones = confirmation.observaciones?.trim() || aporte.observaciones;
+  aporte.movimientoEntradaId = entrada.id;
+  aporte.syncStatus = 'PENDING';
+  persistState();
+  return aporte;
+}
+
+export interface StockDisponiblePorSede {
+  almacenId: string;
+  almacenNombre: string;
+  stockFisico: number;
+  stockReservado: number;
+  stockDisponible: number;
+  unidad: string;
+}
+
+export interface AportePendientePorInsumo {
+  aporteId: string;
+  inversorNombre: string;
+  cantidadEnCamino: number;
+  fechaEstimada: string;
+}
+
+export interface DashboardItemRequerimiento {
+  insumoId: string | null;
+  insumoNombre: string;
+  cantidadSolicitada: number;
+  unidad: string;
+  stockPorSede: StockDisponiblePorSede[];
+  aportesEnCamino: AportePendientePorInsumo[];
+  stockTotalDisponible: number;
+  cobertura: 'CUBIERTO' | 'PARCIAL' | 'SIN_STOCK';
+}
+
+export async function getRequirementEvaluationDashboard(
+  orderId: string,
+): Promise<DashboardItemRequerimiento[]> {
+  const state = getState();
+  const order = state.ordenes.find((o) => o.id === orderId);
+  if (!order) {
+    throw new Error('El requerimiento no existe en la base local.');
+  }
+
+  return order.items.map((item) => {
+    const stockPorSede: StockDisponiblePorSede[] = state.almacenes.map((warehouse) => {
+      const insumoEnSede = item.insumoId
+        ? state.insumos.find((i) => i.id === item.insumoId && i.almacenId === warehouse.id)
+        : null;
+      const fisico = insumoEnSede?.stockActual ?? 0;
+      return {
+        almacenId: warehouse.id,
+        almacenNombre: warehouse.nombre,
+        stockFisico: fisico,
+        stockReservado: 0,
+        stockDisponible: fisico,
+        unidad: insumoEnSede?.unidad ?? item.unidad,
+      };
+    });
+
+    const stockTotalDisponible = stockPorSede.reduce((sum, s) => sum + s.stockDisponible, 0);
+
+    const aportesEnCamino: AportePendientePorInsumo[] = item.insumoId
+      ? state.aportes
+        .filter((a) => a.insumoId === item.insumoId && a.estado === 'EN_CAMINO')
+        .map((a) => ({
+          aporteId: a.id,
+          inversorNombre: a.inversorNombre,
+          cantidadEnCamino: a.cantidad,
+          fechaEstimada: a.fechaEstimada,
+        }))
+      : [];
+
+    const cobertura: DashboardItemRequerimiento['cobertura'] =
+      stockTotalDisponible >= item.cantidad
+        ? 'CUBIERTO'
+        : stockTotalDisponible > 0
+          ? 'PARCIAL'
+          : 'SIN_STOCK';
+
+    return {
+      insumoId: item.insumoId,
+      insumoNombre: item.nombre,
+      cantidadSolicitada: item.cantidad,
+      unidad: item.unidad,
+      stockPorSede,
+      aportesEnCamino,
+      stockTotalDisponible,
+      cobertura,
+    };
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// PROCESO 5 — GOBIERNO Y TOMA DE DECISIONES GERENCIALES (web)
+// ════════════════════════════════════════════════════════════════════════════
+
+;
+
+export async function getDonorAccountability(): Promise<DonorAccountabilityRow[]> {
+  const state = getState();
+  const rows: DonorAccountabilityRow[] = [];
+
+  for (const ap of state.aportes.filter((a) => a.estado === 'ALMACENADO' || a.estado === 'ALMACENADO_PARCIAL')) {
+    const item = getInventoryItem(ap.insumoId);
+    if (!item) continue;
+
+    const inEntries = state.movimientos.filter(
+      (m) => m.tipo === 'ENTRADA' && m.origen === 'DONACION' && m.insumoId === ap.insumoId,
+    );
+    const avgCost = inEntries.length > 0
+      ? inEntries.reduce((s, m) => s + m.costoUnitarioAplicadoPen, 0) / inEntries.length
+      : item.costoUnitarioPen ?? 0;
+
+    const salidas = state.movimientos.filter(
+      (m) => m.tipo === 'SALIDA' && m.insumoId === ap.insumoId && m.almacenId === ap.almacenDestinoId,
+    );
+    const cantidadDespachada = salidas.reduce((s, m) => s + m.cantidad, 0);
+    const montoEntregadoConActaPen = salidas
+      .filter((m) => m.hashSha256 && m.estadoEnvio === 'ENTREGADO')
+      .reduce((s, m) => s + m.cantidad * m.costoUnitarioAplicadoPen, 0);
+
+    const cantidadInmovilizada = Math.max(0, ap.cantidad - cantidadDespachada);
+    const montoInmovilizadoPen = cantidadInmovilizada * avgCost;
+
+    const diasDesdeRecepcion = ap.fechaConfirmacion
+      ? Math.floor((Date.now() - new Date(ap.fechaConfirmacion).getTime()) / 86400000)
+      : null;
+
+    const caseriosSet = new Set(
+      salidas.map((m) => m.destinoCaserio).filter(Boolean),
+    );
+
+    rows.push({
+      inversorNombre: ap.inversorNombre,
+      insumoNombre: item.nombre,
+      insumoUnidad: item.unidad,
+      almacenNombre: ap.almacenDestinoNombre,
+      montoDonadoPen: ap.cantidad * avgCost,
+      cantidadTotal: ap.cantidad,
+      cantidadDespachada,
+      montoEntregadoConActaPen,
+      cantidadInmovilizada,
+      montoInmovilizadoPen,
+      alertaInmovilizacion: diasDesdeRecepcion !== null && diasDesdeRecepcion > 30,
+      diasDesdeRecepcion,
+      caseriosImpactados: caseriosSet.size > 0 ? [...caseriosSet].join(', ') : '—',
+      beneficiariosEstimados: 0,
+    });
+  }
+
+  return rows.sort((a, b) => (b.alertaInmovilizacion ? 1 : 0) - (a.alertaInmovilizacion ? 1 : 0));
+}
+
+export async function getTerritorialDistribution(): Promise<TerritorialDistributionRow[]> {
+  const state = getState();
+  const rows = state.almacenes.map((almacen) => {
+    const insumosAlmacen = state.insumos.filter((i) => i.almacenId === almacen.id);
+    const insumoIds = new Set(insumosAlmacen.map((i) => i.id));
+    const salidas = state.movimientos.filter(
+      (m) => m.tipo === 'SALIDA' && insumoIds.has(m.insumoId),
+    );
+    const montoEjecutadoPen = salidas.reduce(
+      (s, m) => s + m.cantidad * m.costoUnitarioAplicadoPen,
+      0,
+    );
+    const proyectosActivos = new Set(
+      state.ordenes
+        .filter((o) =>
+          o.almacenDestinoId === almacen.id &&
+          ['APROBADA', 'APROBADA_PARCIAL', 'DESPACHADA'].includes(o.estado),
+        )
+        .map((o) => o.proyectoId),
+    ).size;
+
+    return {
+      almacenNombre: almacen.nombre,
+      almacenUbicacion: almacen.ubicacion,
+      montoEjecutadoPen,
+      cantidadMovimientos: salidas.length,
+      cantidadProyectosActivos: proyectosActivos,
+      pctDelTotal: 0,
+    };
+  }).sort((a, b) => b.montoEjecutadoPen - a.montoEjecutadoPen);
+
+  const total = rows.reduce((s, r) => s + r.montoEjecutadoPen, 0);
+  return rows.map((r) => ({
+    ...r,
+    pctDelTotal: total > 0 ? (r.montoEjecutadoPen / total) * 100 : 0,
+  }));
+}
+
+export async function getIntegrityRisks(): Promise<IntegrityRiskRow> {
+  const state = getState();
+  const salidas = state.movimientos.filter((m) => m.tipo === 'SALIDA');
+  return {
+    totalMermasRegistradas: salidas.filter(
+      (m) => m.diferenciaEntrega < 0 && m.estadoEnvio === 'ENTREGADO',
+    ).length,
+    montoMermasPen: salidas
+      .filter((m) => m.diferenciaEntrega < 0 && m.estadoEnvio === 'ENTREGADO')
+      .reduce((s, m) => s + Math.abs(m.diferenciaEntrega) * m.costoUnitarioAplicadoPen, 0),
+    actasSinHash: salidas.filter((m) => !m.hashSha256).length,
+    actasSinFoto: salidas.filter((m) => !m.fotoUri).length,
+    actasSinFirmaEntrega: salidas.filter(
+      (m) => m.estadoEnvio === 'ENTREGADO' && !m.entregaFirmaSvgPaths,
+    ).length,
+    entregasParciales: salidas.filter(
+      (m) => m.estadoConformidadEntrega === 'PARCIAL_CON_OBSERVACION',
+    ).length,
+    montoEntregasParciales: salidas
+      .filter((m) => m.estadoConformidadEntrega === 'PARCIAL_CON_OBSERVACION')
+      .reduce((s, m) => s + Math.abs(m.diferenciaEntrega) * m.costoUnitarioAplicadoPen, 0),
+  };
+}
+
+export async function getOverstockAlerts(): Promise<OverstockAlertRow[]> {
+  const state = getState();
+  const rows: OverstockAlertRow[] = [];
+  const now = Date.now();
+
+  for (const item of state.insumos) {
+    const umbral15 = item.stockMinimo * 1.5;
+    const isExcedente = item.stockActual > umbral15;
+
+    const lastEntry = state.movimientos
+      .filter((m) => m.insumoId === item.id && m.tipo === 'ENTRADA')
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+    const diasSinMovimiento = lastEntry
+      ? Math.floor((now - new Date(lastEntry.timestamp).getTime()) / 86400000)
+      : null;
+
+    if (!isExcedente && (diasSinMovimiento === null || diasSinMovimiento <= 30)) continue;
+
+    const excedente = Math.max(0, item.stockActual - umbral15);
+    const recomendacion: OverstockAlertRow['recomendacion'] =
+      item.stockActual > item.stockMinimo * 2.5
+        ? 'APERTURAR_PROYECTO'
+        : item.stockActual > item.stockMinimo * 1.5
+          ? 'REASIGNAR'
+          : 'MONITOREAR';
+
+    const almacen = state.almacenes.find((a) => a.id === item.almacenId);
+    rows.push({
+      insumoId: item.id,
+      insumoCodigo: item.codigo,
+      insumoNombre: item.nombre,
+      insumoCategoria: item.categoria,
+      unidad: item.unidad,
+      almacenNombre: almacen?.nombre ?? item.almacenId,
+      almacenId: item.almacenId,
+      stockActual: item.stockActual,
+      stockMinimo: item.stockMinimo,
+      costoUnitarioPen: item.costoUnitarioPen ?? 0,
+      valorStockPen: item.stockActual * (item.costoUnitarioPen ?? 0),
+      excedente,
+      diasSinMovimiento,
+      esExcedente: isExcedente,
+      recomendacion,
+    });
+  }
+
+  return rows.sort((a, b) => b.excedente - a.excedente || (b.diasSinMovimiento ?? 0) - (a.diasSinMovimiento ?? 0));
 }

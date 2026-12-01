@@ -1,0 +1,23 @@
+1. Stock Disponible Real para nuevas aprobaciones:
+Stock Disponible = stock_fisico - stock_reservado
+
+2. Al aprobar un requerimiento (APROBADA o APROBADA_PARCIAL):
+Validar en transacción que stock_fisico - stock_reservado >= cantidad_asignada en cada sede elegida.
+Insertar en requerimiento_asignaciones con estado_reserva = 'ACTIVA'.
+Ejecutar UPDATE inventario_sede SET stock_reservado = stock_reservado + :cantidad_asignada.
+
+3. Al emitir un Acta de Salida (SALIDA_PROYECTO):
+Si proviene de un requerimiento aprobado (requerimiento_asignacion_id != NULL):
+Descontar simultáneamente stock_fisico y stock_reservado en inventario_sede, y marcar estado_reserva = 'DESPACHADA'.
+Si es una salida directa sin requerimiento previo:
+Validar stock\_fisico - stock_reservado >= cantidad (nunca permitir consumir stock reservado para otro proyecto) y descontar solo stock_fisico.
+Si consume de un lote donado (lote_inversor_detalle_id != NULL):
+Descontar saldo_disponible_lote en lote_inversor_detalles.
+Crear automáticamente el registro hermano en entregas_campo con estado_envio = 'EN_TRANSITO'.
+
+4. KPIs de Gobierno calculables directamente con SQL sobre este esquema:
+Gasto ejecutado por proyecto: SUM(cantidad * costo_unitario_aplicado_pen) en movimientos_almacen donde tipo_movimiento = 'SALIDA_PROYECTO', contrastado contra proyectos.presupuesto_asignado_pen y proyectos.avance_fisico_pct.
+
+Stock donado inmovilizado (> 30 días): lote_inversor_detalles con saldo_disponible_lote > 0 donde julianday('now') - julianday(lotes_inversores.fecha_recepcion_real) > 30.
+
+Rendición de cuentas por inversor: Agrupación por inversores.id sumando el valor recibido (cantidad_recibida * costo_unitario_valorizado_pen) frente al valor con entregas_campo.estado_conformidad IS NOT NULL.

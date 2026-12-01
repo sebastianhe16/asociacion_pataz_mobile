@@ -22,7 +22,8 @@ import type {
   ProyectoCampoResumen,
 } from '../core/types';
 import type { UsuarioSesion } from '../core/types/auth';
-import { colors, spacing } from '../core/theme';
+import { colors, spacing , layout } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import {
   createPurchaseOrder,
   getAllInventoryItems,
@@ -71,6 +72,7 @@ export default function NuevaOrdenCompraModal({
   onClose,
   onCreated,
 }: NuevaOrdenCompraModalProps) {
+  const { isDesktop } = useResponsiveLayout();
   const [projects, setProjects] = useState<ProyectoCampoResumen[]>([]);
   const [warehouses, setWarehouses] = useState<Almacen[]>([]);
   const [catalog, setCatalog] = useState<InventoryItem[]>([]);
@@ -161,6 +163,7 @@ export default function NuevaOrdenCompraModal({
       nombre: item.nombre.trim(),
       cantidad: Number(item.cantidad.replace(',', '.')),
       unidad: item.unidad.trim(),
+            cantidadAprobada: 0,
     }));
     if (!projectId || !warehouseId) {
       setError('Selecciona el proyecto y el almacén de destino.');
@@ -210,15 +213,16 @@ export default function NuevaOrdenCompraModal({
         >
           <View style={styles.header}>
             <View style={styles.headerCopy}>
-              <Text style={styles.eyebrow}>REQUERIMIENTO LOCAL</Text>
-              <Text style={styles.title}>Nueva orden de compra</Text>
+              <Text style={styles.eyebrow}>REQUERIMIENTO INTERNO DE MATERIALES</Text>
+              <Text style={styles.title}>Nuevo requerimiento</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" onPress={onClose} style={styles.closeButton}>
               <MaterialCommunityIcons name="close" size={22} color={colors.text} />
             </Pressable>
           </View>
           <ScrollView
-            contentContainerStyle={styles.content}
+            style={styles.flex}
+            contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -601,4 +605,9 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.6 },
   submitButtonText: { color: colors.onPrimary, fontSize: 13, fontWeight: '800' },
   loading: { minHeight: 130, alignItems: 'center', justifyContent: 'center', gap: 9 },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: layout.modalMaxWidth,
+    alignSelf: 'center',
+  },
 });

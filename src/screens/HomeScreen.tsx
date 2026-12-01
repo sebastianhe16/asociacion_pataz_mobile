@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import {
   getInTransitShipments,
   getIncompleteDeliveryShipments,
@@ -79,7 +80,9 @@ function formatTimestamp(timestamp: string): string {
 export default function HomeScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
   const { user } = useAuth();
+  const { isDesktop } = useResponsiveLayout();
   const { refreshTrigger, pendingApprovalOrderCount, pendingOrderCount, pendingCount } = useSyncStatus();
+  const isAdmin = user?.roleKey === 'ADMIN';
   const isFocused = useIsFocused();
   const [activities, setActivities] = useState<RecentActivity[]>([]);
   const [warehouseSummaries, setWarehouseSummaries] = useState<WarehouseStatusSummary[]>([]);
@@ -267,7 +270,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
         showsVerticalScrollIndicator={false}
       >
         <LinearGradient
@@ -287,7 +290,7 @@ export default function HomeScreen() {
             </View>
             <Text style={styles.bannerEyebrow}>ASOCIACIÓN PATAZ · GESTIÓN</Text>
           </View>
-          <Text style={styles.welcomeTitle}>
+          <Text style={[styles.welcomeTitle, isDesktop && styles.welcomeTitleWide]}>
             Panel ejecutivo{user ? ` · ${user.nombreCompleto.split(' ')[0]}` : ''}
           </Text>
           <Text style={styles.welcomeDescription}>
@@ -302,103 +305,56 @@ export default function HomeScreen() {
             <Text style={styles.sectionSubtitle}>Acciones prioritarias según tu perfil y la operación actual</Text>
           </View>
         </View>
-        <View style={styles.guidedRoute}>
-          {(user?.roleKey === 'ADMIN'
+        <View style={[styles.guidedRoute, isDesktop && styles.gridTwoColumns]}>
+          {(isAdmin
             ? [
                 {
-                  title: 'Aprobar órdenes pendientes',
-                  detail: `${pendingApprovalOrderCount} pendientes de revisión`,
-                  action: () => navigation.navigate('Warehouses', {
-                    initialView: 'ORDENES',
+                  title: 'Evaluar requerimientos pendientes',
+                  detail: `${pendingApprovalOrderCount} solicitudes de materiales`,
+                  action: () => navigation.navigate('Requerimientos', {
                     initialOrderFilter: 'PENDIENTE',
                   }),
                 },
                 {
-                  title: 'Resolver desbalances de stock',
+                  title: 'Revisar desbalances de stock',
                   detail: `${deficits.length} insumos con déficit`,
                   action: () => navigation.navigate('Warehouses', {
-                    initialView: 'INVENTARIO',
                     initialCategoryFilter: 'Desbalances',
                   }),
                 },
                 {
-                  title: 'Evaluar oportunidades por donación',
-                  detail: executiveData?.donationOpportunities[0]
-                    ? `${executiveData.donationOpportunities[0].nombre} · +${executiveData.donationOpportunities[0].excedenteDonado} ${executiveData.donationOpportunities[0].unidad}`
-                    : 'Revisa excedentes disponibles en almacén',
-                  action: () => {
-                    const opportunity = executiveData?.donationOpportunities[0];
-                    if (opportunity) {
-                      setDecisionTarget({ mode: 'DONATION', item: opportunity });
-                    } else {
-                      navigation.navigate('Warehouses', { initialView: 'INVENTARIO' });
-                    }
-                  },
+                  title: 'Decisiones gerenciales',
+                  detail: 'Oportunidades de donación y abastecimiento',
+                  action: () => navigation.navigate('Gobierno'),
                 },
                 {
                   title: 'Supervisar envíos en ruta',
                   detail: `${executiveData?.shipmentCounts.inTransit ?? 0} paquetes en tránsito`,
-                  action: () => {
-                    const shipment = executiveData?.inTransitShipments[0];
-                    if (shipment) {
-                      setTrackingMovement(shipment);
-                    } else {
-                      navigation.navigate('Warehouses', { initialView: 'INVENTARIO' });
-                    }
-                  },
+                  action: () => navigation.navigate('Warehouses', {}),
                 },
               ]
-            : user?.roleKey === 'CAMPO'
-              ? [
-                  {
-                    title: 'Registrar ficha en proyecto',
-                    detail: `${executiveData?.projectCount ?? 0} proyectos activos`,
-                    action: () => navigation.navigate('Field'),
-                  },
-                  {
-                    title: 'Solicitar materiales',
-                    detail: `${pendingOrderCount} órdenes pendientes de aprobación`,
-                    action: () => navigation.navigate('Warehouses', {
-                      initialView: 'ORDENES',
-                      createOrder: true,
-                    }),
-                  },
-                  {
-                    title: 'Verificar sincronización',
-                    detail: `${pendingCount} registros por sincronizar`,
-                    action: () => navigation.navigate('Sync'),
-                  },
-                ]
-              : [
-                  {
-                    title: 'Revisar órdenes aprobadas',
-                    detail: `${executiveData?.approvedOrderCount ?? 0} listas para despacho`,
-                    action: () => navigation.navigate('Warehouses', {
-                      initialView: 'ORDENES',
-                      initialOrderFilter: 'APROBADA',
-                    }),
-                  },
-                  {
-                    title: 'Registrar despacho con firma y Acta',
-                    detail: 'Captura GPS, foto y firma del receptor',
-                    action: () => navigation.navigate('Warehouses', {
-                      initialView: 'INVENTARIO',
-                      openMovement: true,
-                    }),
-                  },
-                  {
-                    title: 'Actualizar estado de envíos',
-                    detail: `${executiveData?.shipmentCounts.inTransit ?? 0} paquetes en ruta`,
-                    action: () => {
-                      const shipment = executiveData?.inTransitShipments[0];
-                      if (shipment) {
-                        setTrackingMovement(shipment);
-                      } else {
-                        navigation.navigate('Warehouses', { initialView: 'INVENTARIO' });
-                      }
-                    },
-                  },
-                ]
+            : [
+                {
+                  title: 'Registrar ficha de visita',
+                  detail: `${executiveData?.projectCount ?? 0} proyectos activos`,
+                  action: () => navigation.navigate('Field'),
+                },
+                {
+                  title: 'Crear requerimiento de materiales',
+                  detail: `${pendingOrderCount} requerimientos pendientes`,
+                  action: () => navigation.navigate('Requerimientos', { createOrder: true }),
+                },
+                {
+                  title: 'Confirmar recepción de aporte',
+                  detail: 'Lotes EN CAMINO que esperan confirmación',
+                  action: () => navigation.navigate('Aportes'),
+                },
+                {
+                  title: 'Verificar sincronización',
+                  detail: `${pendingCount} registros por sincronizar`,
+                  action: () => navigation.navigate('Sync'),
+                },
+              ]
           ).map((item, index) => (
             <GuidedActionCard
               key={item.title}
@@ -520,7 +476,7 @@ export default function HomeScreen() {
             <Text style={styles.emptyActivityText}>Aún no hay movimientos ni fichas registrados.</Text>
           </View>
         ) : (
-          <View style={styles.activityList}>
+          <View style={[styles.activityList, isDesktop && styles.gridTwoColumns]}>
             {activities.map((activity) => (
               <ActivityRow
                 key={`${activity.entityType}-${activity.id}`}
@@ -551,7 +507,7 @@ export default function HomeScreen() {
           </View>
         </View>
         {executiveData?.decisions.length ? (
-          <View style={styles.decisionList}>
+          <View style={[styles.decisionList, isDesktop && styles.gridTwoColumns]}>
             {executiveData.decisions.map((decision) => (
               <DecisionHistoryCard key={decision.id} decision={decision} />
             ))}
@@ -638,11 +594,16 @@ function GuidedActionCard({
   detail: string;
   onPress: () => void;
 }) {
+  const { isDesktop } = useResponsiveLayout();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.guidedAction, pressed && styles.guidedActionPressed]}
+      style={({ pressed }) => [
+        styles.guidedAction,
+        isDesktop && styles.gridItem,
+        pressed && styles.guidedActionPressed,
+      ]}
     >
       <View style={styles.guidedNumber}>
         <Text style={styles.guidedNumberText}>{number}</Text>
@@ -833,8 +794,9 @@ function DecisionHistoryCard({ decision }: { decision: DecisionGerencial }) {
       hour: '2-digit',
       minute: '2-digit',
     });
+  const { isDesktop } = useResponsiveLayout();
   return (
-    <View style={styles.decisionCard}>
+    <View style={[styles.decisionCard, isDesktop && styles.gridItem]}>
       <View style={styles.decisionIcon}>
         <MaterialCommunityIcons name={icon} size={19} color={colors.primary} />
       </View>
@@ -873,8 +835,9 @@ function ActivityRow({
       ? { label: 'Revisar', color: colors.error, backgroundColor: colors.dangerBackground }
       : { label: 'Pendiente', color: colors.offline, backgroundColor: colors.warningBackground };
 
+  const { isDesktop } = useResponsiveLayout();
   return (
-    <View style={styles.activityRow}>
+    <View style={[styles.activityRow, isDesktop && styles.gridItem]}>
       <View style={styles.activityIcon}>
         <MaterialCommunityIcons
           name={activity.entityType === 'MOVIMIENTO_ALMACEN' ? 'swap-vertical' : 'clipboard-text-outline'}
@@ -951,6 +914,24 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     paddingBottom: spacing.xl,
     gap: spacing.md,
+  },
+  contentDesktop: {
+    paddingHorizontal: spacing.lg,
+    maxWidth: 1120,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  gridTwoColumns: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  gridItem: {
+    flexBasis: '48.7%',
+    flexGrow: 0,
+  },
+  welcomeTitleWide: {
+    maxWidth: 620,
   },
   opportunityList: { gap: spacing.sm, paddingRight: spacing.md },
   opportunityCard: {

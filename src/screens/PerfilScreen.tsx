@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import { useAuth } from '../services/auth/AuthProvider';
 import { useNetworkStatus } from '../services/sync/NetworkProvider';
 import type { RootStackParamList } from '../navigation/types';
@@ -20,6 +21,7 @@ import type { RootStackParamList } from '../navigation/types';
 export default function PerfilScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user, signOut } = useAuth();
+  const { isDesktop } = useResponsiveLayout();
   const { isOnline } = useNetworkStatus();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
@@ -50,7 +52,10 @@ export default function PerfilScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.topBar}>
           <Pressable
             accessibilityRole="button"
@@ -163,6 +168,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     paddingBottom: spacing.xl,
     gap: spacing.md,
+  },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
   },
   topBar: {
     minHeight: 44,

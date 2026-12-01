@@ -1,0 +1,22 @@
+1. Requerimiento de Materiales (requerimientos.estado):
+PENDIENTE -> Creado por OPERARIO. No afecta stock.
+RECHAZADA -> Cerrado por ADMIN (exige motivo_resolucion). No afecta stock.
+APROBADA / APROBADA_PARCIAL -> Autorizado por ADMIN. Crea filas en requerimiento_asignaciones e incrementa stock_reservado en las sedes origen. En APROBADA_PARCIAL, el saldo no aprobado se da por cerrado (el operario deberá generar un nuevo requerimiento si aún lo necesita).
+DESPACHADA -> Todos los ítems asignados ya cuentan con su Acta de Salida. Libera stock_reservado y descuenta stock_fisico.
+
+2. Lote de Inversor Externo (lotes_inversores.estado):
+EN_CAMINO -> Registrado por ADMIN con sede destino y fecha_estimada_llegada. Visible en el dashboard de evaluación como stock futuro, pero no despachable.
+ALMACENADO -> Recepcionado al 100% por OPERARIO con foto y firma. Incrementa stock_fisico y habilita el saldo del lote.
+ALMACENADO_PARCIAL -> Recepcionado con faltantes (cantidad_recibida < cantidad_esperada). Incrementa stock_fisico solo por lo recibido y dispara alerta de discrepancia al ADMIN.
+CANCELADO -> Anulado por ADMIN antes de su recepción.
+
+3. Seguimiento de Entrega en Campo (entregas_campo.estado_conformidad):
+EN_TRANSITO -> Estado automático al emitirse el Acta de Salida.
+COMPLETA -> Recepción conforme en caserío/proyecto con Acta de Entrega firmada.
+PARCIAL_CON_OBSERVACION -> Recepción incompleta (cantidad_entregada < cantidad_despachada). Exige motivo_diferencia y levanta alerta de integridad en Gobierno.
+
+4. Cola de Sincronización (sync_status en todas las tablas operativas):
+PENDING -> Pendiente de envío a SISGEAP.
+SYNCED -> Confirmado por el servidor central.
+ERROR -> Fallo técnico de red o validación de esquema.
+CONFLICTO_STOCK -> Dos operarios offline consumieron el mismo saldo físico; requiere resolución manual del ADMIN.

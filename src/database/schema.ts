@@ -29,7 +29,7 @@ export const DATABASE_SCHEMA = `
     destino_caserio TEXT,
     timestamp TEXT NOT NULL,
     sync_status TEXT NOT NULL DEFAULT 'PENDING'
-      CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR')),
+      CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK')),
     receptor_nombre TEXT,
     receptor_dni TEXT,
     receptor_cargo TEXT,
@@ -62,7 +62,15 @@ export const DATABASE_SCHEMA = `
         'Otro'
       ) OR motivo_diferencia IS NULL
     ),
-    observacion_entrega TEXT
+    observacion_entrega TEXT,
+    entrega_latitud REAL,
+    entrega_longitud REAL,
+    entrega_foto_uri TEXT,
+    entrega_firma_svg_paths TEXT,
+    entrega_receptor_nombre TEXT,
+    entrega_receptor_dni TEXT,
+    hash_acta_entrega TEXT,
+    costo_unitario_aplicado_pen REAL NOT NULL DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS proyectos (
@@ -85,7 +93,9 @@ export const DATABASE_SCHEMA = `
     solicitante_nombre TEXT NOT NULL,
     justificacion TEXT NOT NULL,
     prioridad TEXT NOT NULL CHECK (prioridad IN ('NORMAL', 'ALTA', 'URGENTE')),
-    estado TEXT NOT NULL CHECK (estado IN ('PENDIENTE', 'APROBADA', 'RECHAZADA', 'ATENDIDA')),
+    estado TEXT NOT NULL CHECK (
+      estado IN ('PENDIENTE', 'APROBADA', 'APROBADA_PARCIAL', 'RECHAZADA', 'DESPACHADA')
+    ),
     items_json TEXT NOT NULL,
     fecha_solicitud TEXT NOT NULL,
     aprobado_por_nombre TEXT,
@@ -97,18 +107,47 @@ export const DATABASE_SCHEMA = `
       CHECK (sync_status IN ('PENDING', 'SYNCED'))
   );
 
-  CREATE TABLE IF NOT EXISTS fichas_campo (
+  CREATE TABLE IF NOT EXISTS decisiones_gerenciales (
     id TEXT PRIMARY KEY NOT NULL,
     proyecto_id TEXT NOT NULL REFERENCES proyectos(id),
     beneficiario_dni TEXT NOT NULL,
     beneficiario_nombre TEXT NOT NULL,
     actividad_realizada TEXT NOT NULL,
     observaciones TEXT NOT NULL DEFAULT '',
+    avance_fisico REAL NOT NULL DEFAULT 0 CHECK (avance_fisico >= 0 AND avance_fisico <= 100),
+    beneficiarios_atendidos INTEGER NOT NULL DEFAULT 0 CHECK (beneficiarios_atendidos >= 0),
+    gasto_valorizado REAL NOT NULL DEFAULT 0 CHECK (gasto_valorizado >= 0),
+    incidencia TEXT,
+    foto_evidencia_uri TEXT,
     latitud REAL,
     longitud REAL,
     timestamp TEXT NOT NULL,
     sync_status TEXT NOT NULL DEFAULT 'PENDING'
-      CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR'))
+      CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK'))
+  );
+
+  CREATE TABLE IF NOT EXISTS aportes_externos (
+    id TEXT PRIMARY KEY NOT NULL,
+    inversor_nombre TEXT NOT NULL,
+    insumo_id TEXT NOT NULL REFERENCES insumos(id),
+    almacen_destino_id TEXT NOT NULL REFERENCES almacenes(id),
+    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad_recibida REAL CHECK (cantidad_recibida >= 0),
+    fecha_estimada TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (
+      estado IN ('EN_CAMINO', 'ALMACENADO', 'ALMACENADO_PARCIAL', 'CANCELADO')
+    ),
+    registrado_por_nombre TEXT NOT NULL,
+    fecha_registro TEXT NOT NULL,
+    confirmado_por_nombre TEXT,
+    nombre_transportista TEXT,
+    fecha_confirmacion TEXT,
+    evidencia_foto_uri TEXT,
+    firma_transportista_svg TEXT,
+    observaciones TEXT,
+    movimiento_entrada_id TEXT,
+    sync_status TEXT NOT NULL DEFAULT 'PENDING'
+      CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK'))
   );
 
   CREATE TABLE IF NOT EXISTS sync_logs (
@@ -144,6 +183,8 @@ export const DATABASE_SCHEMA = `
     ON movimientos_almacen(sync_status, timestamp);
   CREATE INDEX IF NOT EXISTS idx_fichas_sync_timestamp
     ON fichas_campo(sync_status, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_aportes_estado
+    ON aportes_externos(estado, fecha_registro);
   CREATE INDEX IF NOT EXISTS idx_sync_logs_timestamp
     ON sync_logs(timestamp);
   CREATE INDEX IF NOT EXISTS idx_decisiones_gerenciales_fecha

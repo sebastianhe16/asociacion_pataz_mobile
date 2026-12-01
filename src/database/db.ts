@@ -2,18 +2,26 @@ import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import type {
   Almacen,
+  AporteExterno,
   AprobarDecisionGerencialInput,
+  ConfirmacionAporteInput,
   DecisionGerencial,
+  DonorAccountabilityRow,
   EstadoConformidadEntrega,
   EstadoOrdenCompra,
   EstadoEnvio,
   HitoTracking,
   Insumo,
+  IntegrityRiskRow,
   MotivoDiferenciaEntrega,
+  NuevaAporteExternoInput,
   NuevaOrdenCompraInput,
   OrdenCompra,
   OrdenCompraItem,
+  OverstockAlertRow,
   PrioridadOrdenCompra,
+  ProyectoKPIs,
+  ReviewDecisionOrdenCompra,
   NuevaFichaCampo,
   OrigenMovimiento,
   ProyectoCampoResumen,
@@ -22,6 +30,7 @@ import type {
   SyncLog,
   SyncQueueEntry,
   SyncStatus,
+  TerritorialDistributionRow,
   TipoMovimiento,
   WarehouseMovementRecord,
 } from '../core/types';
@@ -94,6 +103,13 @@ export interface DeliveryVerificationInput {
   cantidadEntregada: number;
   motivoDiferencia: MotivoDiferenciaEntrega | null;
   observacionEntrega: string | null;
+  /** Evidencia del Acta de Entrega (PDF 2) — capturada al llegar a destino */
+  entregaLatitud: number | null;
+  entregaLongitud: number | null;
+  entregaFotoUri: string | null;
+  entregaFirmaSvgPaths: string | null;
+  entregaReceptorNombre: string;
+  entregaReceptorDni: string;
 }
 
 export interface InventoryBalance extends InventoryItem {
@@ -127,44 +143,44 @@ const almacenes = [
 ] as const;
 
 const insumos = [
-  { id: 'ins-papa-lavasen', codigo: 'AG-PAPA-325', nombre: 'Semillas de papa INIA-325', categoria: 'Agrícola', unidad: 'kg', stock: 240, minimo: 50, almacen: 'alm-lavasen' },
-  { id: 'ins-palta-lavasen', codigo: 'AG-PALTA-HASS', nombre: 'Plantones de palta Hass', categoria: 'Agrícola', unidad: 'plantón', stock: 75, minimo: 40, almacen: 'alm-lavasen' },
-  { id: 'ins-sulfato-pataz', codigo: 'SA-SULF-FER', nombre: 'Sulfato ferroso (suplemento contra anemia)', categoria: 'Salud', unidad: 'frasco', stock: 15, minimo: 30, almacen: 'alm-pataz' },
-  { id: 'ins-kit-pataz', codigo: 'ED-KIT-ESC', nombre: 'Kit escolar básico', categoria: 'Educación', unidad: 'kit', stock: 125, minimo: 35, almacen: 'alm-pataz' },
-  { id: 'ins-fertilizante-maranon', codigo: 'AG-FERT-ORG', nombre: 'Fertilizante orgánico', categoria: 'Agrícola', unidad: 'saco', stock: 72, minimo: 20, almacen: 'alm-maranon' },
-  { id: 'ins-planton-queuna-maranon', codigo: 'AG-QUE-PLT', nombre: 'Plantones de queuña', categoria: 'Agrícola', unidad: 'plantón', stock: 310, minimo: 80, almacen: 'alm-maranon' },
-  { id: 'ins-botiquin-lavasen', codigo: 'SA-BOT-PRI', nombre: 'Botiquín de primeros auxilios', categoria: 'Salud', unidad: 'unidad', stock: 20, minimo: 8, almacen: 'alm-lavasen' },
-  { id: 'ins-kit-agua-maranon', codigo: 'ED-KIT-AGU', nombre: 'Kit de herramientas para agua y saneamiento', categoria: 'Educación', unidad: 'kit', stock: 14, minimo: 5, almacen: 'alm-maranon' },
+  { id: 'ins-papa-lavasen', codigo: 'AG-PAPA-325', nombre: 'Semillas de papa INIA-325', categoria: 'Agrícola', unidad: 'kg', stock: 240, minimo: 50, almacen: 'alm-lavasen', costo: 8.5 },
+  { id: 'ins-palta-lavasen', codigo: 'AG-PALTA-HASS', nombre: 'Plantones de palta Hass', categoria: 'Agrícola', unidad: 'plantón', stock: 75, minimo: 40, almacen: 'alm-lavasen', costo: 12 },
+  { id: 'ins-sulfato-pataz', codigo: 'SA-SULF-FER', nombre: 'Sulfato ferroso (suplemento contra anemia)', categoria: 'Salud', unidad: 'frasco', stock: 15, minimo: 30, almacen: 'alm-pataz', costo: 6.8 },
+  { id: 'ins-kit-pataz', codigo: 'ED-KIT-ESC', nombre: 'Kit escolar básico', categoria: 'Educación', unidad: 'kit', stock: 125, minimo: 35, almacen: 'alm-pataz', costo: 45 },
+  { id: 'ins-fertilizante-maranon', codigo: 'AG-FERT-ORG', nombre: 'Fertilizante orgánico', categoria: 'Agrícola', unidad: 'saco', stock: 72, minimo: 20, almacen: 'alm-maranon', costo: 32 },
+  { id: 'ins-planton-queuna-maranon', codigo: 'AG-QUE-PLT', nombre: 'Plantones de queuña', categoria: 'Agrícola', unidad: 'plantón', stock: 310, minimo: 80, almacen: 'alm-maranon', costo: 4.5 },
+  { id: 'ins-botiquin-lavasen', codigo: 'SA-BOT-PRI', nombre: 'Botiquín de primeros auxilios', categoria: 'Salud', unidad: 'unidad', stock: 20, minimo: 8, almacen: 'alm-lavasen', costo: 85 },
+  { id: 'ins-kit-agua-maranon', codigo: 'ED-KIT-AGU', nombre: 'Kit de herramientas para agua y saneamiento', categoria: 'Educación', unidad: 'kit', stock: 14, minimo: 5, almacen: 'alm-maranon', costo: 120 },
 ] as const;
 
 const proyectos = [
-  { id: 'proy-salud-anemia', codigo: 'P01-SAL-ANEMIA', nombre: 'Prevención de anemia infantil', eje: 'Salud', caserio: 'Chagual' },
-  { id: 'proy-salud-familiar', codigo: 'P02-SAL-FAMILIA', nombre: 'Acompañamiento a familias saludables', eje: 'Salud', caserio: 'Nimpana' },
-  { id: 'proy-agri-papa', codigo: 'P03-AGR-PAPA', nombre: 'Fortalecimiento de cultivo de papa', eje: 'Agricultura', caserio: 'Lavasen' },
-  { id: 'proy-agri-frutales', codigo: 'P04-AGR-FRUTAL', nombre: 'Instalación de frutales altoandinos', eje: 'Agricultura', caserio: 'Marañón' },
-  { id: 'proy-educ-escuela', codigo: 'P05-EDU-ESCUELA', nombre: 'Apoyo a la educación rural', eje: 'Educación', caserio: 'Pataz' },
-  { id: 'proy-salud-nutricion', codigo: 'P06-SAL-NUTRI', nombre: 'Nutrición y desarrollo infantil temprano', eje: 'Salud', caserio: 'Suyubamba' },
-  { id: 'proy-salud-materna', codigo: 'P07-SAL-MATERNA', nombre: 'Salud materna y acompañamiento prenatal', eje: 'Salud', caserio: 'Vijus' },
-  { id: 'proy-salud-promotores', codigo: 'P08-SAL-PROMO', nombre: 'Formación de promotores comunitarios de salud', eje: 'Salud', caserio: 'Shicun' },
-  { id: 'proy-salud-bucal', codigo: 'P09-SAL-BUCAL', nombre: 'Jornadas de salud bucal comunitaria', eje: 'Salud', caserio: 'Chuquitambo' },
-  { id: 'proy-salud-adolescencia', codigo: 'P10-SAL-ADOLESCENCIA', nombre: 'Bienestar y salud para adolescentes', eje: 'Salud', caserio: 'Campamento' },
-  { id: 'proy-agri-semillas', codigo: 'P11-AGR-SEMILLAS', nombre: 'Producción local de semillas certificadas', eje: 'Agricultura', caserio: 'Cachica' },
-  { id: 'proy-agri-huertos', codigo: 'P12-AGR-HUERTOS', nombre: 'Huertos familiares y seguridad alimentaria', eje: 'Agricultura', caserio: 'Pías' },
-  { id: 'proy-agri-ganaderia', codigo: 'P13-AGR-GANADERIA', nombre: 'Mejoramiento de crianza de ganado menor', eje: 'Agricultura', caserio: 'Alacoto' },
-  { id: 'proy-agri-suelos', codigo: 'P14-AGR-SUELOS', nombre: 'Conservación de suelos y abonos orgánicos', eje: 'Agricultura', caserio: 'Vista Florida' },
-  { id: 'proy-agri-riego', codigo: 'P15-AGR-RIEGO', nombre: 'Riego tecnificado para agricultura familiar', eje: 'Agricultura', caserio: 'Huariracra' },
-  { id: 'proy-agri-forestal', codigo: 'P16-AGR-FORESTAL', nombre: 'Reforestación con especies nativas altoandinas', eje: 'Agricultura', caserio: 'Los Alisos' },
-  { id: 'proy-educ-lectura', codigo: 'P17-EDU-LECTURA', nombre: 'Lectura y comprensión en escuelas rurales', eje: 'Educación', caserio: 'Monchacap' },
-  { id: 'proy-educ-becas', codigo: 'P18-EDU-BECAS', nombre: 'Acompañamiento educativo y continuidad escolar', eje: 'Educación', caserio: 'Bella Aurora' },
-  { id: 'proy-educ-materiales', codigo: 'P19-EDU-MATERIALES', nombre: 'Acceso a materiales para aprendizaje', eje: 'Educación', caserio: 'Shorey Chico' },
-  { id: 'proy-educ-docentes', codigo: 'P20-EDU-DOCENTES', nombre: 'Fortalecimiento de capacidades docentes', eje: 'Educación', caserio: 'Nuevo Progreso' },
-  { id: 'proy-educ-digital', codigo: 'P21-EDU-DIGITAL', nombre: 'Recursos digitales para educación rural', eje: 'Educación', caserio: 'Tayabamba' },
-  { id: 'proy-agua-potable', codigo: 'P22-AGUA-POTABLE', nombre: 'Mejoramiento del acceso a agua segura', eje: 'Agua y saneamiento', caserio: 'La Soledad' },
-  { id: 'proy-agua-jass', codigo: 'P23-AGUA-JASS', nombre: 'Fortalecimiento de juntas administradoras de agua', eje: 'Agua y saneamiento', caserio: 'Cerro Grande' },
-  { id: 'proy-agua-saneamiento', codigo: 'P24-AGUA-SANEAMIENTO', nombre: 'Educación sanitaria y saneamiento familiar', eje: 'Agua y saneamiento', caserio: 'Huaylillas' },
-  { id: 'proy-agua-cloracion', codigo: 'P25-AGUA-CLORACION', nombre: 'Vigilancia de calidad y cloración de agua', eje: 'Agua y saneamiento', caserio: 'Shiracmaca' },
-  { id: 'proy-agua-mantenimiento', codigo: 'P26-AGUA-MANTENIMIENTO', nombre: 'Mantenimiento de sistemas de agua rural', eje: 'Agua y saneamiento', caserio: 'San Fernando' },
-  { id: 'proy-agua-higiene', codigo: 'P27-AGUA-HIGIENE', nombre: 'Prácticas saludables de higiene y manejo de residuos', eje: 'Agua y saneamiento', caserio: 'Caserío El Pozo' },
+  { id: 'proy-salud-anemia', codigo: 'P01-SAL-ANEMIA', nombre: 'Prevención de anemia infantil', eje: 'Salud', caserio: 'Chagual', presupuesto: 12000 },
+  { id: 'proy-salud-familiar', codigo: 'P02-SAL-FAMILIA', nombre: 'Acompañamiento a familias saludables', eje: 'Salud', caserio: 'Nimpana', presupuesto: 8500 },
+  { id: 'proy-agri-papa', codigo: 'P03-AGR-PAPA', nombre: 'Fortalecimiento de cultivo de papa', eje: 'Agricultura', caserio: 'Lavasen', presupuesto: 18000 },
+  { id: 'proy-agri-frutales', codigo: 'P04-AGR-FRUTAL', nombre: 'Instalación de frutales altoandinos', eje: 'Agricultura', caserio: 'Marañón', presupuesto: 22000 },
+  { id: 'proy-educ-escuela', codigo: 'P05-EDU-ESCUELA', nombre: 'Apoyo a la educación rural', eje: 'Educación', caserio: 'Pataz', presupuesto: 15000 },
+  { id: 'proy-salud-nutricion', codigo: 'P06-SAL-NUTRI', nombre: 'Nutrición y desarrollo infantil temprano', eje: 'Salud', caserio: 'Suyubamba', presupuesto: 9800 },
+  { id: 'proy-salud-materna', codigo: 'P07-SAL-MATERNA', nombre: 'Salud materna y acompañamiento prenatal', eje: 'Salud', caserio: 'Vijus', presupuesto: 11000 },
+  { id: 'proy-salud-promotores', codigo: 'P08-SAL-PROMO', nombre: 'Formación de promotores comunitarios de salud', eje: 'Salud', caserio: 'Shicun', presupuesto: 7500 },
+  { id: 'proy-salud-bucal', codigo: 'P09-SAL-BUCAL', nombre: 'Jornadas de salud bucal comunitaria', eje: 'Salud', caserio: 'Chuquitambo', presupuesto: 6000 },
+  { id: 'proy-salud-adolescencia', codigo: 'P10-SAL-ADOLESCENCIA', nombre: 'Bienestar y salud para adolescentes', eje: 'Salud', caserio: 'Campamento', presupuesto: 5500 },
+  { id: 'proy-agri-semillas', codigo: 'P11-AGR-SEMILLAS', nombre: 'Producción local de semillas certificadas', eje: 'Agricultura', caserio: 'Cachica', presupuesto: 14000 },
+  { id: 'proy-agri-huertos', codigo: 'P12-AGR-HUERTOS', nombre: 'Huertos familiares y seguridad alimentaria', eje: 'Agricultura', caserio: 'Pías', presupuesto: 10500 },
+  { id: 'proy-agri-ganaderia', codigo: 'P13-AGR-GANADERIA', nombre: 'Mejoramiento de crianza de ganado menor', eje: 'Agricultura', caserio: 'Alacoto', presupuesto: 16000 },
+  { id: 'proy-agri-suelos', codigo: 'P14-AGR-SUELOS', nombre: 'Conservación de suelos y abonos orgánicos', eje: 'Agricultura', caserio: 'Vista Florida', presupuesto: 8000 },
+  { id: 'proy-agri-riego', codigo: 'P15-AGR-RIEGO', nombre: 'Riego tecnificado para agricultura familiar', eje: 'Agricultura', caserio: 'Huariracra', presupuesto: 25000 },
+  { id: 'proy-agri-forestal', codigo: 'P16-AGR-FORESTAL', nombre: 'Reforestación con especies nativas altoandinas', eje: 'Agricultura', caserio: 'Los Alisos', presupuesto: 12000 },
+  { id: 'proy-educ-lectura', codigo: 'P17-EDU-LECTURA', nombre: 'Lectura y comprensión en escuelas rurales', eje: 'Educación', caserio: 'Monchacap', presupuesto: 7000 },
+  { id: 'proy-educ-becas', codigo: 'P18-EDU-BECAS', nombre: 'Acompañamiento educativo y continuidad escolar', eje: 'Educación', caserio: 'Bella Aurora', presupuesto: 9000 },
+  { id: 'proy-educ-materiales', codigo: 'P19-EDU-MATERIALES', nombre: 'Acceso a materiales para aprendizaje', eje: 'Educación', caserio: 'Shorey Chico', presupuesto: 6500 },
+  { id: 'proy-educ-docentes', codigo: 'P20-EDU-DOCENTES', nombre: 'Fortalecimiento de capacidades docentes', eje: 'Educación', caserio: 'Nuevo Progreso', presupuesto: 8000 },
+  { id: 'proy-educ-digital', codigo: 'P21-EDU-DIGITAL', nombre: 'Recursos digitales para educación rural', eje: 'Educación', caserio: 'Tayabamba', presupuesto: 11000 },
+  { id: 'proy-agua-potable', codigo: 'P22-AGUA-POTABLE', nombre: 'Mejoramiento del acceso a agua segura', eje: 'Agua y saneamiento', caserio: 'La Soledad', presupuesto: 32000 },
+  { id: 'proy-agua-jass', codigo: 'P23-AGUA-JASS', nombre: 'Fortalecimiento de juntas administradoras de agua', eje: 'Agua y saneamiento', caserio: 'Cerro Grande', presupuesto: 18000 },
+  { id: 'proy-agua-saneamiento', codigo: 'P24-AGUA-SANEAMIENTO', nombre: 'Educación sanitaria y saneamiento familiar', eje: 'Agua y saneamiento', caserio: 'Huaylillas', presupuesto: 14000 },
+  { id: 'proy-agua-cloracion', codigo: 'P25-AGUA-CLORACION', nombre: 'Vigilancia de calidad y cloración de agua', eje: 'Agua y saneamiento', caserio: 'Shiracmaca', presupuesto: 9500 },
+  { id: 'proy-agua-mantenimiento', codigo: 'P26-AGUA-MANTENIMIENTO', nombre: 'Mantenimiento de sistemas de agua rural', eje: 'Agua y saneamiento', caserio: 'San Fernando', presupuesto: 21000 },
+  { id: 'proy-agua-higiene', codigo: 'P27-AGUA-HIGIENE', nombre: 'Prácticas saludables de higiene y manejo de residuos', eje: 'Agua y saneamiento', caserio: 'Caserío El Pozo', presupuesto: 7800 },
 ] as const;
 
 interface OrdenCompraRow {
@@ -184,7 +200,6 @@ interface OrdenCompraRow {
   aprobadoPorNombre: string | null;
   fechaRevision: string | null;
   observacionRevision: string | null;
-  fechaAtendida: string | null;
   fechaActualizacion: string;
   syncStatus: string;
 }
@@ -196,7 +211,7 @@ interface OrdenCompraActor {
 }
 
 const ORDER_PRIORITIES: PrioridadOrdenCompra[] = ['NORMAL', 'ALTA', 'URGENTE'];
-const ORDER_STATES: EstadoOrdenCompra[] = ['PENDIENTE', 'APROBADA', 'RECHAZADA', 'ATENDIDA'];
+const ORDER_STATES: EstadoOrdenCompra[] = ['PENDIENTE', 'APROBADA', 'APROBADA_PARCIAL', 'RECHAZADA', 'DESPACHADA'];
 
 function parseOrderItems(itemsJson: string): OrdenCompraItem[] {
   let parsed: unknown;
@@ -260,7 +275,6 @@ function mapPurchaseOrder(row: OrdenCompraRow): OrdenCompra {
     aprobadoPorNombre: row.aprobadoPorNombre,
     fechaRevision: row.fechaRevision,
     observacionRevision: row.observacionRevision,
-    fechaAtendida: row.fechaAtendida,
     fechaActualizacion: row.fechaActualizacion,
     syncStatus: row.syncStatus,
   };
@@ -284,7 +298,6 @@ const PURCHASE_ORDER_SELECT = `
     o.aprobado_por_nombre AS aprobadoPorNombre,
     o.fecha_revision AS fechaRevision,
     o.observacion_revision AS observacionRevision,
-    o.fecha_atendida AS fechaAtendida,
     o.fecha_actualizacion AS fechaActualizacion,
     o.sync_status AS syncStatus
   FROM ordenes_compra o
@@ -362,7 +375,35 @@ export async function initDatabase(): Promise<void> {
       `TEXT CHECK (motivo_diferencia IN ('Daño en ruta / clima', 'Entrega parcial / fraccionada', 'Merma operativa', 'Extravío en tránsito', 'Otro') OR motivo_diferencia IS NULL)`,
     ],
     ['observacion_entrega', 'TEXT'],
+    ['entrega_latitud', 'REAL'],
+    ['entrega_longitud', 'REAL'],
+    ['entrega_foto_uri', 'TEXT'],
+    ['entrega_firma_svg_paths', 'TEXT'],
+    ['entrega_receptor_nombre', 'TEXT'],
+    ['entrega_receptor_dni', 'TEXT'],
+    ['hash_acta_entrega', 'TEXT'],
+    ['costo_unitario_aplicado_pen', 'REAL NOT NULL DEFAULT 0'],
   ] as const;
+
+  // Migrate insumos table (add costo_unitario_pen)
+  const insumoColumns = new Set(
+    (await database.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(insumos)',
+    )).map(({ name }) => name),
+  );
+  if (!insumoColumns.has('costo_unitario_pen')) {
+    await database.execAsync('ALTER TABLE insumos ADD COLUMN costo_unitario_pen REAL NOT NULL DEFAULT 0');
+  }
+
+  // Migrate proyectos table (add presupuesto_asignado_pen)
+  const proyectosColumns = new Set(
+    (await database.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(proyectos)',
+    )).map(({ name }) => name),
+  );
+  if (!proyectosColumns.has('presupuesto_asignado_pen')) {
+    await database.execAsync('ALTER TABLE proyectos ADD COLUMN presupuesto_asignado_pen REAL NOT NULL DEFAULT 0');
+  }
   for (const [name, definition] of deliveryColumns) {
     if (!movementColumns.has(name)) {
       await database.execAsync(
@@ -376,8 +417,130 @@ export async function initDatabase(): Promise<void> {
   );
   await backfillShipmentTracking(database);
   await migratePurchaseOrders(database);
+  await migratePurchaseOrderStates(database);
+  await migrateFichaCampoProgress(database);
   await createPassportImmutabilityTriggers(database);
   await seedInitialData(database);
+}
+
+async function migrateFichaCampoProgress(database: SQLite.SQLiteDatabase): Promise<void> {
+  const columns = new Set(
+    (await database.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(fichas_campo)',
+    )).map(({ name }) => name),
+  );
+  const additions = [
+    ['avance_fisico', 'REAL NOT NULL DEFAULT 0'],
+    ['beneficiarios_atendidos', 'INTEGER NOT NULL DEFAULT 0'],
+    ['gasto_valorizado', 'REAL NOT NULL DEFAULT 0'],
+    ['incidencia', 'TEXT'],
+    ['foto_evidencia_uri', 'TEXT'],
+  ] as const;
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      await database.execAsync(`ALTER TABLE fichas_campo ADD COLUMN ${name} ${definition}`);
+    }
+  }
+  // Add aportes_externos table if missing
+  await database.execAsync(`
+    CREATE TABLE IF NOT EXISTS aportes_externos (
+      id TEXT PRIMARY KEY NOT NULL,
+      inversor_nombre TEXT NOT NULL,
+      insumo_id TEXT NOT NULL REFERENCES insumos(id),
+      almacen_destino_id TEXT NOT NULL REFERENCES almacenes(id),
+      cantidad REAL NOT NULL CHECK (cantidad > 0),
+      cantidad_recibida REAL CHECK (cantidad_recibida >= 0),
+      fecha_estimada TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (
+        estado IN ('EN_CAMINO', 'ALMACENADO', 'ALMACENADO_PARCIAL', 'CANCELADO')
+      ),
+      registrado_por_nombre TEXT NOT NULL,
+      fecha_registro TEXT NOT NULL,
+      confirmado_por_nombre TEXT,
+      nombre_transportista TEXT,
+      fecha_confirmacion TEXT,
+      evidencia_foto_uri TEXT,
+      firma_transportista_svg TEXT,
+      observaciones TEXT,
+      movimiento_entrada_id TEXT,
+      sync_status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK'))
+    );
+  `);
+  await database.execAsync(
+    'CREATE INDEX IF NOT EXISTS idx_aportes_estado ON aportes_externos(estado, fecha_registro)',
+  );
+
+  // Add new columns to existing aportes_externos installations
+  const aporteColumns = new Set(
+    (await database.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(aportes_externos)',
+    )).map(({ name }) => name),
+  );
+  const aporteMigrations = [
+    ['almacen_destino_id', 'TEXT NOT NULL DEFAULT \'alm-lavasen\''],
+    ['cantidad_recibida', 'REAL'],
+    ['nombre_transportista', 'TEXT'],
+    ['firma_transportista_svg', 'TEXT'],
+  ] as const;
+  for (const [col, def] of aporteMigrations) {
+    if (!aporteColumns.has(col)) {
+      await database.execAsync(`ALTER TABLE aportes_externos ADD COLUMN ${col} ${def}`);
+    }
+  }
+}
+
+/**
+ * Reconstruye ordenes_compra para permitir el estado APROBADA_PARCIAL
+ * en instalaciones previas (el CHECK original no lo incluía).
+ */
+async function migratePurchaseOrderStates(database: SQLite.SQLiteDatabase): Promise<void> {
+  const states = await database.getAllAsync<{ sql: string }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ordenes_compra'",
+  );
+  const tableSql = states[0]?.sql ?? '';
+  if (tableSql.includes('APROBADA_PARCIAL')) {
+    return;
+  }
+  await database.execAsync('PRAGMA foreign_keys = OFF');
+  try {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(`
+        CREATE TABLE ordenes_compra_v2 (
+          id TEXT PRIMARY KEY NOT NULL,
+          codigo_orden TEXT NOT NULL UNIQUE,
+          proyecto_id TEXT NOT NULL REFERENCES proyectos(id),
+          proyecto_nombre TEXT NOT NULL,
+          almacen_destino_id TEXT NOT NULL REFERENCES almacenes(id),
+          solicitante_id TEXT NOT NULL,
+          solicitante_nombre TEXT NOT NULL,
+          justificacion TEXT NOT NULL,
+          prioridad TEXT NOT NULL CHECK (prioridad IN ('NORMAL', 'ALTA', 'URGENTE')),
+          estado TEXT NOT NULL CHECK (
+            estado IN ('PENDIENTE', 'APROBADA', 'APROBADA_PARCIAL', 'RECHAZADA', 'DESPACHADA')
+          ),
+          items_json TEXT NOT NULL,
+          fecha_solicitud TEXT NOT NULL,
+          aprobado_por_nombre TEXT,
+          fecha_revision TEXT,
+          observacion_revision TEXT,
+          fecha_actualizacion TEXT NOT NULL,
+          sync_status TEXT NOT NULL DEFAULT 'PENDING'
+            CHECK (sync_status IN ('PENDING', 'SYNCED', 'ERROR', 'CONFLICTO_STOCK'))
+        );
+      `);
+      await database.execAsync(
+        `INSERT INTO ordenes_compra_v2 SELECT * FROM ordenes_compra`,
+      );
+      await database.execAsync('DROP TABLE ordenes_compra');
+      await database.execAsync('ALTER TABLE ordenes_compra_v2 RENAME TO ordenes_compra');
+      await database.execAsync(
+        'CREATE INDEX IF NOT EXISTS idx_ordenes_sync_timestamp ON ordenes_compra(sync_status, fecha_actualizacion)',
+      );
+    });
+  } finally {
+    await database.execAsync('PRAGMA foreign_keys = ON');
+  }
 }
 
 async function backfillShipmentTracking(
@@ -539,8 +702,8 @@ export async function seedInitialData(
     for (const item of insumos) {
       await database.runAsync(
         `INSERT OR IGNORE INTO insumos
-          (id, codigo, nombre, categoria, unidad, stock_actual, stock_minimo, almacen_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, codigo, nombre, categoria, unidad, stock_actual, stock_minimo, costo_unitario_pen, almacen_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         item.id,
         item.codigo,
         item.nombre,
@@ -548,6 +711,7 @@ export async function seedInitialData(
         item.unidad,
         item.stock,
         item.minimo,
+        item.costo,
         item.almacen,
       );
     }
@@ -583,12 +747,13 @@ export async function seedInitialData(
 
     for (const project of proyectos) {
       await database.runAsync(
-        'INSERT OR IGNORE INTO proyectos (id, codigo, nombre, eje, caserio) VALUES (?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO proyectos (id, codigo, nombre, eje, caserio, presupuesto_asignado_pen) VALUES (?, ?, ?, ?, ?, ?)',
         project.id,
         project.codigo,
         project.nombre,
         project.eje,
         project.caserio,
+        project.presupuesto ?? 0,
       );
     }
 
@@ -601,9 +766,9 @@ export async function seedInitialData(
       await database.runAsync(
         `INSERT OR IGNORE INTO movimientos_almacen
           (id, tipo, origen, insumo_id, cantidad, responsable, destino_caserio,
-           timestamp, sync_status)
+           timestamp, sync_status, costo_unitario_aplicado_pen)
          VALUES ('mov-seed-donacion-palta', 'ENTRADA', 'DONACION', ?, 75,
-           'Registro de donación institucional', NULL, ?, 'SYNCED')`,
+           'Registro de donación institucional', NULL, ?, 'SYNCED', 12.00)`,
         'ins-palta-lavasen',
         seededAt,
       );
@@ -631,7 +796,7 @@ export async function seedInitialData(
         proyectoId: 'proy-agua-potable',
         proyectoNombre: 'Mejoramiento del acceso a agua segura',
         almacenId: 'alm-maranon',
-        solicitanteId: 'pataz-monitoreo-02',
+        solicitanteId: 'pataz-operario-02',
         solicitanteNombre: 'José Luis Sánchez Vega',
         justificacion: 'Reposición de materiales para ampliar la cobertura de agua segura en el proyecto.',
         prioridad: 'ALTA',
@@ -650,7 +815,7 @@ export async function seedInitialData(
         proyectoId: 'proy-agua-saneamiento',
         proyectoNombre: 'Educación sanitaria y saneamiento familiar',
         almacenId: 'alm-pataz',
-        solicitanteId: 'pataz-monitoreo-02',
+        solicitanteId: 'pataz-operario-02',
         solicitanteNombre: 'José Luis Sánchez Vega',
         justificacion: 'Materiales para las jornadas comunitarias de educación sanitaria.',
         prioridad: 'NORMAL',
@@ -668,7 +833,7 @@ export async function seedInitialData(
         proyectoId: 'proy-agua-jass',
         proyectoNombre: 'Fortalecimiento de juntas administradoras de agua',
         almacenId: 'alm-lavasen',
-        solicitanteId: 'pataz-monitoreo-02',
+        solicitanteId: 'pataz-operario-02',
         solicitanteNombre: 'José Luis Sánchez Vega',
         justificacion: 'Reposición prioritaria de botiquines para brigadas comunitarias.',
         prioridad: 'ALTA',
@@ -686,7 +851,7 @@ export async function seedInitialData(
         proyectoId: 'proy-salud-anemia',
         proyectoNombre: 'Prevención de anemia infantil',
         almacenId: 'alm-pataz',
-        solicitanteId: 'pataz-monitoreo-02',
+        solicitanteId: 'pataz-operario-02',
         solicitanteNombre: 'José Luis Sánchez Vega',
         justificacion: 'Cobertura de suplementación para las próximas jornadas de salud.',
         prioridad: 'URGENTE',
@@ -704,7 +869,7 @@ export async function seedInitialData(
         proyectoId: 'proy-agri-frutales',
         proyectoNombre: 'Instalación de frutales altoandinos',
         almacenId: 'alm-lavasen',
-        solicitanteId: 'pataz-monitoreo-02',
+        solicitanteId: 'pataz-operario-02',
         solicitanteNombre: 'José Luis Sánchez Vega',
         justificacion: 'Asignación de plantones para las parcelas demostrativas.',
         prioridad: 'NORMAL',
@@ -769,7 +934,7 @@ export async function getProjectCount(): Promise<number> {
 
 export async function getPendingSyncPackages(limit = 20): Promise<PendingSyncPackage[]> {
   const database = await getDatabase();
-  const [movements, fieldForms, orders] = await Promise.all([
+  const [movements, fieldForms, orders, aportes] = await Promise.all([
     database.getAllAsync<{ id: string; timestamp: string }>(
       `SELECT id, timestamp FROM movimientos_almacen
        WHERE sync_status IN ('PENDING', 'ERROR') ORDER BY timestamp ASC LIMIT ?`,
@@ -783,6 +948,11 @@ export async function getPendingSyncPackages(limit = 20): Promise<PendingSyncPac
     database.getAllAsync<{ id: string; timestamp: string }>(
       `SELECT id, fecha_actualizacion AS timestamp FROM ordenes_compra
        WHERE sync_status = 'PENDING' ORDER BY fecha_actualizacion ASC LIMIT ?`,
+      limit,
+    ),
+    database.getAllAsync<{ id: string; timestamp: string }>(
+      `SELECT id, fecha_registro AS timestamp FROM aportes_externos
+       WHERE sync_status IN ('PENDING', 'ERROR') ORDER BY fecha_registro ASC LIMIT ?`,
       limit,
     ),
   ]);
@@ -802,6 +972,11 @@ export async function getPendingSyncPackages(limit = 20): Promise<PendingSyncPac
       entityType: 'ORDEN_COMPRA' as const,
       endpoint: '/api/v1/sisgeap/ordenes-compra',
     })),
+    ...aportes.map((item) => ({
+      ...item,
+      entityType: 'APORTE_EXTERNO' as const,
+      endpoint: '/api/v1/sisgeap/aportes-externos',
+    })),
   ].sort((first, second) => first.timestamp.localeCompare(second.timestamp))
     .slice(0, limit);
 }
@@ -811,6 +986,7 @@ export async function completeSyncPackage(item: PendingSyncPackage): Promise<voi
     MOVIMIENTO_ALMACEN: 'movimientos_almacen',
     FICHA_CAMPO: 'fichas_campo',
     ORDEN_COMPRA: 'ordenes_compra',
+    APORTE_EXTERNO: 'aportes_externos',
   };
   const database = await getDatabase();
   const timestamp = new Date().toISOString();
@@ -843,9 +1019,11 @@ export async function getSyncDashboardData(): Promise<SyncDashboardData> {
     fieldCounts,
     orderCounts,
     pendingApprovalOrderCounts,
+    aporteCounts,
     movementRows,
     fieldRows,
     orderRows,
+    aporteRows,
   ] = await Promise.all([
     database.getFirstAsync<{
       pendingMovementCount: number;
@@ -867,6 +1045,11 @@ export async function getSyncDashboardData(): Promise<SyncDashboardData> {
     database.getFirstAsync<{ pendingApprovalOrderCount: number }>(
       `SELECT COUNT(*) AS pendingApprovalOrderCount FROM ordenes_compra
        WHERE estado = 'PENDIENTE'`,
+    ),
+    database.getFirstAsync<{ pendingAporteCount: number }>(
+      `SELECT COUNT(CASE WHEN sync_status IN ('PENDING', 'ERROR') THEN 1 END)
+         AS pendingAporteCount
+       FROM aportes_externos`,
     ),
     database.getAllAsync<SyncQueueEntry>(
       `SELECT
@@ -913,9 +1096,21 @@ export async function getSyncDashboardData(): Promise<SyncDashboardData> {
       INNER JOIN almacenes a ON a.id = o.almacen_destino_id
       WHERE o.sync_status = 'PENDING'`,
     ),
+    database.getAllAsync<SyncQueueEntry>(
+      `SELECT
+        ap.id,
+        'APORTE_EXTERNO' AS entityType,
+        'Aporte externo · ' || ap.inversor_nombre AS title,
+        i.nombre || ' · ' || ap.cantidad || ' ' || i.unidad || ' · ' || ap.estado AS detail,
+        ap.fecha_registro AS timestamp,
+        ap.sync_status AS syncStatus
+      FROM aportes_externos ap
+      INNER JOIN insumos i ON i.id = ap.insumo_id
+      WHERE ap.sync_status IN ('PENDING', 'ERROR')`,
+    ),
   ]);
 
-  const queue = [...movementRows, ...fieldRows, ...orderRows].sort((first, second) =>
+  const queue = [...movementRows, ...fieldRows, ...orderRows, ...aporteRows].sort((first, second) =>
     first.timestamp.localeCompare(second.timestamp),
   );
 
@@ -923,6 +1118,7 @@ export async function getSyncDashboardData(): Promise<SyncDashboardData> {
     pendingMovementCount: movementCounts?.pendingMovementCount ?? 0,
     pendingFieldCount: fieldCounts?.pendingFieldCount ?? 0,
     pendingOrderCount: orderCounts?.pendingOrderCount ?? 0,
+    pendingAporteCount: aporteCounts?.pendingAporteCount ?? 0,
     pendingApprovalOrderCount: pendingApprovalOrderCounts?.pendingApprovalOrderCount ?? 0,
     queue,
   };
@@ -954,8 +1150,8 @@ export async function createPurchaseOrder(
   input: NuevaOrdenCompraInput,
   actor: OrdenCompraActor,
 ): Promise<OrdenCompra> {
-  if (actor.roleKey !== 'CAMPO') {
-    throw new Error('Solo el personal de Campo puede crear requerimientos de compra.');
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede crear requerimientos de compra.');
   }
   const justification = input.justificacion.trim();
   const items = parseOrderItems(JSON.stringify(input.items));
@@ -1004,13 +1200,13 @@ export async function createPurchaseOrder(
     const previousCode = await database.getFirstAsync<{ codigoOrden: string }>(
       `SELECT codigo_orden AS codigoOrden FROM ordenes_compra
        WHERE codigo_orden LIKE ? ORDER BY codigo_orden DESC LIMIT 1`,
-      `OC-${currentYear}-%`,
+      `REQ-${currentYear}-%`,
     );
     const previousSequence = previousCode
       ? Number(previousCode.codigoOrden.split('-').pop())
       : 0;
     const nextSequence = Number.isFinite(previousSequence) ? previousSequence + 1 : 1;
-    const code = `OC-${currentYear}-${String(nextSequence).padStart(3, '0')}`;
+    const code = `REQ-${currentYear}-${String(nextSequence).padStart(3, '0')}`;
 
     await database.runAsync(
       `INSERT INTO ordenes_compra
@@ -1049,7 +1245,6 @@ export async function createPurchaseOrder(
       aprobadoPorNombre: null,
       fechaRevision: null,
       observacionRevision: null,
-      fechaAtendida: null,
       fechaActualizacion: timestamp,
       syncStatus: 'PENDING',
     };
@@ -1063,24 +1258,63 @@ export async function createPurchaseOrder(
 
 export async function reviewPurchaseOrder(
   orderId: string,
-  decision: 'APROBADA' | 'RECHAZADA',
+  decision: ReviewDecisionOrdenCompra,
   observation: string,
   actor: OrdenCompraActor,
+  adjustedItems?: OrdenCompraItem[],
 ): Promise<void> {
   if (actor.roleKey !== 'ADMIN') {
-    throw new Error('Solo Administración puede aprobar o rechazar órdenes.');
+    throw new Error('Solo el Administrador puede evaluar, aprobar o rechazar requerimientos.');
   }
   const timestamp = new Date().toISOString();
   const database = await getDatabase();
+  const order = await database.getFirstAsync<{ itemsJson: string }>(
+    'SELECT items_json AS itemsJson FROM ordenes_compra WHERE id = ? AND estado = ?',
+    orderId,
+    'PENDIENTE',
+  );
+  if (!order) {
+    throw new Error('La orden ya no está pendiente o no existe.');
+  }
+  let itemsJson = order.itemsJson;
+  if (decision === 'APROBADA_PARCIAL') {
+    if (!adjustedItems || adjustedItems.length === 0) {
+      throw new Error('Ajusta las cantidades para aprobar parcialmente la orden.');
+    }
+    const originalItems = parseOrderItems(order.itemsJson);
+    const adjusted = adjustedItems.map((item, index) => {
+      const original = originalItems[index];
+      if (!original || original.nombre !== item.nombre) {
+        throw new Error('Los ítems ajustados deben coincidir con la solicitud original.');
+      }
+      if (
+        !Number.isFinite(item.cantidad)
+        || item.cantidad <= 0
+        || item.cantidad > original.cantidad
+      ) {
+        throw new Error(
+          `La cantidad de ${original.nombre} debe ser mayor que cero y no superar lo solicitado.`,
+        );
+      }
+      return { ...original, cantidad: item.cantidad };
+    });
+    if (adjusted.every((item, index) => item.cantidad === originalItems[index].cantidad)) {
+      throw new Error(
+        'La aprobación parcial requiere al menos una cantidad reducida; usa la aprobación total.',
+      );
+    }
+    itemsJson = JSON.stringify(adjusted);
+  }
   const result = await database.runAsync(
     `UPDATE ordenes_compra
      SET estado = ?, aprobado_por_nombre = ?, fecha_revision = ?,
-         observacion_revision = ?, fecha_actualizacion = ?, sync_status = 'PENDING'
+         observacion_revision = ?, items_json = ?, fecha_actualizacion = ?, sync_status = 'PENDING'
      WHERE id = ? AND estado = 'PENDIENTE'`,
     decision,
     actor.nombreCompleto,
     timestamp,
     observation.trim() || null,
+    itemsJson,
     timestamp,
     orderId,
   );
@@ -1089,27 +1323,35 @@ export async function reviewPurchaseOrder(
   }
 }
 
-export async function markPurchaseOrderAttended(
+export async function markPurchaseOrderDispatched(
   orderId: string,
   actor: OrdenCompraActor,
 ): Promise<void> {
-  if (actor.roleKey !== 'CAMPO' && actor.roleKey !== 'LOGISTICA') {
-    throw new Error('Solo Campo o Logística pueden confirmar una orden atendida.');
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede confirmar una orden despachada.');
   }
   const timestamp = new Date().toISOString();
   const database = await getDatabase();
   const result = await database.runAsync(
     `UPDATE ordenes_compra
-     SET estado = 'ATENDIDA', fecha_atendida = ?, fecha_actualizacion = ?,
+     SET estado = 'DESPACHADA', fecha_atendida = ?, fecha_actualizacion = ?,
          sync_status = 'PENDING'
-     WHERE id = ? AND estado = 'APROBADA'`,
+     WHERE id = ? AND estado IN ('APROBADA', 'APROBADA_PARCIAL')`,
     timestamp,
     timestamp,
     orderId,
   );
   if (result.changes === 0) {
-    throw new Error('Solo se puede atender una orden aprobada que aún no haya sido procesada.');
+    throw new Error('Solo se puede despachar una orden aprobada.');
   }
+}
+
+/** @deprecated Use markPurchaseOrderDispatched */
+export async function markPurchaseOrderAttended(
+  orderId: string,
+  actor: OrdenCompraActor,
+): Promise<void> {
+  return markPurchaseOrderDispatched(orderId, actor);
 }
 
 export async function getProjectSummaries(): Promise<ProyectoCampoResumen[]> {
@@ -1123,8 +1365,10 @@ export async function getProjectSummaries(): Promise<ProyectoCampoResumen[]> {
       p.caserio,
       COUNT(f.id) AS totalFichas,
       SUM(CASE WHEN f.sync_status = 'PENDING' THEN 1 ELSE 0 END) AS pendientesSync,
-      SUM(CASE WHEN f.sync_status = 'ERROR' THEN 1 ELSE 0 END) AS erroresSync,
-      SUM(CASE WHEN f.sync_status = 'SYNCED' THEN 1 ELSE 0 END) AS fichasSincronizadas
+      SUM(CASE WHEN f.sync_status = 'ERROR' OR f.sync_status = 'CONFLICTO_STOCK' THEN 1 ELSE 0 END) AS erroresSync,
+      SUM(CASE WHEN f.sync_status = 'SYNCED' THEN 1 ELSE 0 END) AS fichasSincronizadas,
+      COALESCE(AVG(f.avance_fisico), 0) AS avancePromedio,
+      COALESCE(SUM(f.gasto_valorizado), 0) AS gastoValorizadoTotal
     FROM proyectos p
     LEFT JOIN fichas_campo f ON f.proyecto_id = p.id
     GROUP BY p.id, p.codigo, p.nombre, p.eje, p.caserio
@@ -1184,8 +1428,13 @@ export async function approveManagerialDecision(
     if (!project || project.nombre.trim().length < 4 || project.caserio.trim().length < 2) {
       throw new Error('Completa el nombre del proyecto y el caserío de intervención.');
     }
-  } else if (input.tipo === 'REDISTRIBUCION_STOCK') {
-    throw new Error('La resolución de redistribución aún no está habilitada.');
+  } else if (
+    (input.tipo as string) === 'REDISTRIBUCION_STOCK'
+    || input.tipo === 'REASIGNACION_ENTRE_SEDES'
+    || input.tipo === 'RESOLUCION_CONFLICTO_STOCK'
+    || input.tipo === 'CIERRE_MERMA_ENTREGA'
+  ) {
+    // Not yet enabled in this release
   }
 
   const database = await getDatabase();
@@ -1292,7 +1541,13 @@ export async function approveManagerialDecision(
   return decision;
 }
 
-export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
+export async function insertFichaCampo(
+  input: NuevaFichaCampo,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
+): Promise<void> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede registrar fichas de avance.');
+  }
   const dni = input.beneficiarioDni.trim();
   const nombre = input.beneficiarioNombre.trim();
   const actividad = input.actividadRealizada.trim();
@@ -1305,6 +1560,22 @@ export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
   }
   if (!actividad) {
     throw new Error('Selecciona la actividad o asistencia realizada.');
+  }
+  if (
+    !Number.isFinite(input.avanceFisico)
+    || input.avanceFisico < 0
+    || input.avanceFisico > 100
+  ) {
+    throw new Error('El avance físico debe estar entre 0 y 100 %.');
+  }
+  if (!Number.isFinite(input.beneficiariosAtendidos) || input.beneficiariosAtendidos < 0) {
+    throw new Error('El número de beneficiarios no puede ser negativo.');
+  }
+  if (!Number.isFinite(input.gastoValorizado) || input.gastoValorizado < 0) {
+    throw new Error('El gasto valorizado no puede ser negativo.');
+  }
+  if (input.incidencia && input.incidencia.trim().length > 500) {
+    throw new Error('La incidencia no puede superar los 500 caracteres.');
   }
   const hasLatitude = input.latitud !== null;
   const hasLongitude = input.longitud !== null;
@@ -1332,14 +1603,20 @@ export async function insertFichaCampo(input: NuevaFichaCampo): Promise<void> {
   await database.runAsync(
     `INSERT INTO fichas_campo
       (id, proyecto_id, beneficiario_dni, beneficiario_nombre, actividad_realizada,
-       observaciones, latitud, longitud, timestamp, sync_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+       observaciones, avance_fisico, beneficiarios_atendidos, gasto_valorizado,
+       incidencia, foto_evidencia_uri, latitud, longitud, timestamp, sync_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
     Crypto.randomUUID(),
     input.proyectoId,
     dni,
     nombre,
     actividad,
     input.observaciones.trim(),
+    input.avanceFisico,
+    input.beneficiariosAtendidos,
+    input.gastoValorizado,
+    input.incidencia?.trim() || null,
+    input.fotoEvidenciaUri,
     input.latitud,
     input.longitud,
     new Date().toISOString(),
@@ -1677,7 +1954,13 @@ export async function findInventoryItemByCode(code: string): Promise<InventoryIt
 
 export async function registerWarehouseMovement(
   input: RegisterWarehouseMovementInput,
+  actor: { nombreCompleto: string; roleKey: RoleKey },
 ): Promise<WarehouseMovementRecord> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error(
+      'Solo el Operario de Campo puede registrar entradas y salidas de almacén.',
+    );
+  }
   const responsable = input.responsable.trim();
   const destinoCaserio = input.destinoCaserio.trim();
   const evidence = input.evidencia;
@@ -1741,9 +2024,10 @@ export async function registerWarehouseMovement(
     unidad: string;
     almacenId: string;
     almacenNombre: string;
+    costoUnitarioPen: number;
   }>(
     `SELECT i.id, i.codigo, i.nombre, i.unidad, i.almacen_id AS almacenId,
-      a.nombre AS almacenNombre
+      a.nombre AS almacenNombre, COALESCE(i.costo_unitario_pen, 0) AS costoUnitarioPen
      FROM insumos i
      INNER JOIN almacenes a ON a.id = i.almacen_id
      WHERE i.id = ?`,
@@ -1821,8 +2105,8 @@ export async function registerWarehouseMovement(
         (id, tipo, origen, insumo_id, cantidad, responsable, destino_caserio, timestamp,
          sync_status, receptor_nombre, receptor_dni, receptor_cargo, latitud, longitud,
          foto_uri, firma_svg_paths, hash_sha256, codigo_envio, estado_envio,
-         historial_tracking_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         historial_tracking_json, costo_unitario_aplicado_pen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.tipo,
       input.origen,
@@ -1842,6 +2126,7 @@ export async function registerWarehouseMovement(
       codigoEnvio,
       estadoEnvio,
       historialTrackingJson,
+      item.costoUnitarioPen,
     );
   });
 
@@ -1871,6 +2156,14 @@ export async function registerWarehouseMovement(
     estadoConformidadEntrega: 'PENDIENTE',
     motivoDiferencia: null,
     observacionEntrega: null,
+    costoUnitarioAplicadoPen: item.costoUnitarioPen,
+    entregaLatitud: null,
+    entregaLongitud: null,
+    entregaFotoUri: null,
+    entregaFirmaSvgPaths: null,
+    entregaReceptorNombre: null,
+    entregaReceptorDni: null,
+    hashActaEntrega: null,
     insumoCodigo: item.codigo,
     insumoNombre: item.nombre,
     insumoUnidad: item.unidad,
@@ -1975,8 +2268,8 @@ export async function advanceShipmentTracking(
   actor: TrackingActor,
   delivery?: DeliveryVerificationInput,
 ): Promise<WarehouseMovementRecord> {
-  if (actor.roleKey !== 'ADMIN' && actor.roleKey !== 'LOGISTICA') {
-    throw new Error('Solo Administración o Logística puede actualizar el seguimiento.');
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede actualizar el seguimiento de envíos.');
   }
   const database = await getDatabase();
   await database.withTransactionAsync(async () => {
@@ -2009,6 +2302,17 @@ export async function advanceShipmentTracking(
     }
     if (isFinalDelivery && !delivery) {
       throw new Error('Verifica la cantidad recibida antes de confirmar la entrega.');
+    }
+    if (isFinalDelivery && delivery) {
+      if (!delivery.entregaReceptorNombre.trim() || !/^\d{8}$/.test(delivery.entregaReceptorDni.trim())) {
+        throw new Error('Registra el nombre y DNI (8 dígitos) del responsable del proyecto que recibe.');
+      }
+      if (!delivery.entregaFirmaSvgPaths || !parseSignaturePaths(delivery.entregaFirmaSvgPaths)) {
+        throw new Error('Registra la firma del responsable del proyecto antes de confirmar la entrega.');
+      }
+      if ((delivery.entregaLatitud === null) !== (delivery.entregaLongitud === null)) {
+        throw new Error('Las coordenadas de entrega deben incluir latitud y longitud.');
+      }
     }
     if (!isFinalDelivery && delivery) {
       throw new Error('La verificación de recepción solo corresponde a la etapa de entrega final.');
@@ -2074,12 +2378,48 @@ export async function advanceShipmentTracking(
       fechaHora: updatedAt,
       responsable: actor.nombreCompleto,
     };
+
+    // Generate the Acta de Entrega hash (PDF 2) with delivery evidence
+    let hashActaEntrega: string | null = null;
+    if (isFinalDelivery && delivery) {
+      const movimientoCompleto = await database.getFirstAsync<{
+        id: string;
+        insumoCodigo: string;
+        cantidad: number;
+        almacenId: string;
+        receptorDni: string | null;
+      }>(
+        `SELECT m.id, i.codigo AS insumoCodigo, m.cantidad,
+          i.almacen_id AS almacenId, m.receptor_dni AS receptorDni
+         FROM movimientos_almacen m
+         INNER JOIN insumos i ON i.id = m.insumo_id
+         WHERE m.id = ?`,
+        movementId,
+      );
+      if (movimientoCompleto) {
+        hashActaEntrega = await createPassportHash({
+          id: `${movementId}-entrega`,
+          insumoCodigo: movimientoCompleto.insumoCodigo,
+          cantidad: deliveredAmount ?? 0,
+          almacenId: movimientoCompleto.almacenId,
+          receptorDni: delivery.entregaReceptorDni.trim(),
+          latitud: delivery.entregaLatitud,
+          longitud: delivery.entregaLongitud,
+          timestamp: updatedAt,
+          firmaSvgPaths: delivery.entregaFirmaSvgPaths ?? '',
+        });
+      }
+    }
+
     const result = isFinalDelivery
       ? await database.runAsync(
         `UPDATE movimientos_almacen
          SET estado_envio = ?, historial_tracking_json = ?, sync_status = 'PENDING',
              cantidad_entregada = ?, diferencia_entrega = ?,
-             estado_conformidad_entrega = ?, motivo_diferencia = ?, observacion_entrega = ?
+             estado_conformidad_entrega = ?, motivo_diferencia = ?, observacion_entrega = ?,
+             entrega_latitud = ?, entrega_longitud = ?, entrega_foto_uri = ?,
+             entrega_firma_svg_paths = ?, entrega_receptor_nombre = ?,
+             entrega_receptor_dni = ?, hash_acta_entrega = ?
          WHERE id = ? AND estado_envio = ?`,
         nextState,
         JSON.stringify([...history, milestone]),
@@ -2088,6 +2428,13 @@ export async function advanceShipmentTracking(
         deliveryStatus,
         differenceReason,
         deliveryObservation,
+        delivery?.entregaLatitud ?? null,
+        delivery?.entregaLongitud ?? null,
+        delivery?.entregaFotoUri ?? null,
+        delivery?.entregaFirmaSvgPaths ?? null,
+        delivery?.entregaReceptorNombre.trim() ?? null,
+        delivery?.entregaReceptorDni.trim() ?? null,
+        hashActaEntrega,
         movementId,
         movement.estadoEnvio,
       )
@@ -2109,4 +2456,659 @@ export async function advanceShipmentTracking(
     throw new Error('No se pudo volver a cargar el envío actualizado.');
   }
   return updatedMovement;
+}
+
+export interface AporteActor {
+  nombreCompleto: string;
+  roleKey: RoleKey;
+}
+
+const APORTE_SELECT = `SELECT
+  ap.id,
+  ap.inversor_nombre AS inversorNombre,
+  ap.insumo_id AS insumoId,
+  i.nombre AS insumoNombre,
+  i.unidad AS insumoUnidad,
+  i.almacen_id AS almacenId,
+  a_insumo.nombre AS almacenNombre,
+  ap.almacen_destino_id AS almacenDestinoId,
+  a_dest.nombre AS almacenDestinoNombre,
+  ap.cantidad,
+  ap.cantidad_recibida AS cantidadRecibida,
+  ap.fecha_estimada AS fechaEstimada,
+  ap.estado,
+  ap.registrado_por_nombre AS registradoPorNombre,
+  ap.fecha_registro AS fechaRegistro,
+  ap.confirmado_por_nombre AS confirmadoPorNombre,
+  ap.nombre_transportista AS nombreTransportista,
+  ap.fecha_confirmacion AS fechaConfirmacion,
+  ap.evidencia_foto_uri AS evidenciaFotoUri,
+  ap.firma_transportista_svg AS firmaTransportistaSvg,
+  ap.observaciones,
+  ap.movimiento_entrada_id AS movimientoEntradaId,
+  ap.sync_status AS syncStatus
+ FROM aportes_externos ap
+ INNER JOIN insumos i ON i.id = ap.insumo_id
+ INNER JOIN almacenes a_insumo ON a_insumo.id = i.almacen_id
+ INNER JOIN almacenes a_dest ON a_dest.id = ap.almacen_destino_id`;
+
+export async function getExternalContributions(): Promise<AporteExterno[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<AporteExterno>(
+    `${APORTE_SELECT}
+     ORDER BY CASE ap.estado WHEN 'EN_CAMINO' THEN 0 ELSE 1 END, ap.fecha_registro DESC`,
+  );
+}
+
+export async function registerExternalContribution(
+  input: NuevaAporteExternoInput,
+  actor: AporteActor,
+): Promise<AporteExterno> {
+  if (actor.roleKey !== 'ADMIN') {
+    throw new Error('Solo el Administrador puede registrar aportes de inversores externos.');
+  }
+  const inversorNombre = input.inversorNombre.trim();
+  if (inversorNombre.length < 3) {
+    throw new Error('Ingresa el nombre del inversor o entidad externa.');
+  }
+  if (!Number.isFinite(input.cantidad) || input.cantidad <= 0) {
+    throw new Error('La cantidad del aporte debe ser mayor que cero.');
+  }
+  if (Number.isNaN(new Date(input.fechaEstimada).getTime())) {
+    throw new Error('Selecciona una fecha estimada de llegada válida.');
+  }
+
+  const database = await getDatabase();
+
+  // Validate insumo
+  const item = await database.getFirstAsync<{
+    id: string;
+    nombre: string;
+    unidad: string;
+    almacenId: string;
+    almacenNombre: string;
+  }>(
+    `SELECT i.id, i.nombre, i.unidad, i.almacen_id AS almacenId, a.nombre AS almacenNombre
+     FROM insumos i INNER JOIN almacenes a ON a.id = i.almacen_id
+     WHERE i.id = ?`,
+    input.insumoId,
+  );
+  if (!item) {
+    throw new Error('El insumo del aporte no existe en el catálogo local.');
+  }
+
+  // Validate destination warehouse
+  const destWarehouse = await database.getFirstAsync<{ id: string; nombre: string }>(
+    'SELECT id, nombre FROM almacenes WHERE id = ?',
+    input.almacenDestinoId,
+  );
+  if (!destWarehouse) {
+    throw new Error('El almacén de destino no existe. Selecciona una sede válida.');
+  }
+
+  const id = Crypto.randomUUID();
+  const timestamp = new Date().toISOString();
+  await database.runAsync(
+    `INSERT INTO aportes_externos
+      (id, inversor_nombre, insumo_id, almacen_destino_id, cantidad,
+       fecha_estimada, estado, registrado_por_nombre, fecha_registro,
+       observaciones, sync_status)
+     VALUES (?, ?, ?, ?, ?, ?, 'EN_CAMINO', ?, ?, ?, 'PENDING')`,
+    id,
+    inversorNombre,
+    input.insumoId,
+    input.almacenDestinoId,
+    input.cantidad,
+    input.fechaEstimada,
+    actor.nombreCompleto,
+    timestamp,
+    input.observaciones?.trim() || null,
+  );
+
+  return {
+    id,
+    inversorNombre,
+    insumoId: item.id,
+    insumoNombre: item.nombre,
+    insumoUnidad: item.unidad,
+    almacenId: item.almacenId,
+    almacenNombre: item.almacenNombre,
+    almacenDestinoId: destWarehouse.id,
+    almacenDestinoNombre: destWarehouse.nombre,
+    cantidad: input.cantidad,
+    cantidadRecibida: null,
+    fechaEstimada: input.fechaEstimada,
+    estado: 'EN_CAMINO',
+    registradoPorNombre: actor.nombreCompleto,
+    fechaRegistro: timestamp,
+    confirmadoPorNombre: null,
+    nombreTransportista: null,
+    fechaConfirmacion: null,
+    evidenciaFotoUri: null,
+    firmaTransportistaSvg: null,
+    observaciones: input.observaciones?.trim() || null,
+    movimientoEntradaId: null,
+    syncStatus: 'PENDING',
+  };
+}
+
+export async function confirmExternalContribution(
+  aporteId: string,
+  confirmation: ConfirmacionAporteInput,
+  actor: AporteActor,
+): Promise<AporteExterno> {
+  if (actor.roleKey !== 'OPERARIO') {
+    throw new Error('Solo el Operario de Campo puede confirmar la recepción de aportes.');
+  }
+  if (!confirmation.nombreTransportista.trim()) {
+    throw new Error('Registra el nombre del transportista o representante que entregó el lote.');
+  }
+  const database = await getDatabase();
+  const aporte = await database.getFirstAsync<{
+    id: string;
+    inversorNombre: string;
+    insumoId: string;
+    insumoNombre: string;
+    insumoUnidad: string;
+    almacenDestinoId: string;
+    almacenId: string;
+    cantidad: number;
+    fechaEstimada: string;
+    registradoPorNombre: string;
+    fechaRegistro: string;
+    estado: string;
+    observaciones: string | null;
+  }>(
+    `SELECT ap.id, ap.inversor_nombre AS inversorNombre, ap.insumo_id AS insumoId,
+      i.nombre AS insumoNombre, i.unidad AS insumoUnidad,
+      ap.almacen_destino_id AS almacenDestinoId, i.almacen_id AS almacenId,
+      ap.cantidad, ap.fecha_estimada AS fechaEstimada,
+      ap.registrado_por_nombre AS registradoPorNombre,
+      ap.fecha_registro AS fechaRegistro,
+      ap.estado, ap.observaciones
+     FROM aportes_externos ap
+     INNER JOIN insumos i ON i.id = ap.insumo_id
+     WHERE ap.id = ?`,
+    aporteId,
+  );
+  if (!aporte) {
+    throw new Error('El aporte seleccionado no existe en la base local.');
+  }
+  if (aporte.estado !== 'EN_CAMINO') {
+    throw new Error('El aporte ya fue confirmado o cancelado.');
+  }
+  if (
+    !Number.isFinite(confirmation.cantidadRecibida)
+    || confirmation.cantidadRecibida <= 0
+    || confirmation.cantidadRecibida > aporte.cantidad
+  ) {
+    throw new Error(
+      `La cantidad recibida debe estar entre 1 y ${aporte.cantidad} ${aporte.insumoUnidad}.`,
+    );
+  }
+
+  const isPartial = confirmation.cantidadRecibida < aporte.cantidad;
+  if (isPartial && !confirmation.observaciones?.trim()) {
+    throw new Error('Describe el motivo o la condición de la entrega parcial (observaciones obligatorias).');
+  }
+
+  // Register stock entry in the destination warehouse
+  const entrada = await registerWarehouseMovement(
+    {
+      tipo: 'ENTRADA',
+      origen: 'DONACION',
+      insumoId: aporte.insumoId,
+      cantidad: confirmation.cantidadRecibida,
+      responsable: actor.nombreCompleto,
+      destinoCaserio: '',
+    },
+    actor,
+  );
+
+  const nuevoEstado: 'ALMACENADO' | 'ALMACENADO_PARCIAL' = isPartial ? 'ALMACENADO_PARCIAL' : 'ALMACENADO';
+  const timestamp = new Date().toISOString();
+  await database.runAsync(
+    `UPDATE aportes_externos
+     SET estado = ?, cantidad_recibida = ?, confirmado_por_nombre = ?,
+         nombre_transportista = ?, fecha_confirmacion = ?,
+         evidencia_foto_uri = ?, firma_transportista_svg = ?,
+         observaciones = COALESCE(?, observaciones),
+         movimiento_entrada_id = ?, sync_status = 'PENDING'
+     WHERE id = ? AND estado = 'EN_CAMINO'`,
+    nuevoEstado,
+    confirmation.cantidadRecibida,
+    actor.nombreCompleto,
+    confirmation.nombreTransportista.trim(),
+    timestamp,
+    confirmation.evidenciaFotoUri,
+    confirmation.firmaSvgPaths,
+    confirmation.observaciones?.trim() || null,
+    entrada.id,
+    aporteId,
+  );
+
+  const updated = await database.getFirstAsync<AporteExterno>(
+    `${APORTE_SELECT} WHERE ap.id = ?`,
+    aporteId,
+  );
+  if (!updated) {
+    throw new Error('No se pudo recargar el aporte confirmado.');
+  }
+  return updated;
+}
+
+export interface StockDisponiblePorSede {
+  almacenId: string;
+  almacenNombre: string;
+  stockFisico: number;
+  stockReservado: number;
+  stockDisponible: number;
+  unidad: string;
+}
+
+export interface AportePendientePorInsumo {
+  aporteId: string;
+  inversorNombre: string;
+  cantidadEnCamino: number;
+  fechaEstimada: string;
+}
+
+export interface DashboardItemRequerimiento {
+  insumoId: string | null;
+  insumoNombre: string;
+  cantidadSolicitada: number;
+  unidad: string;
+  stockPorSede: StockDisponiblePorSede[];
+  aportesEnCamino: AportePendientePorInsumo[];
+  stockTotalDisponible: number;
+  cobertura: 'CUBIERTO' | 'PARCIAL' | 'SIN_STOCK';
+}
+
+/**
+ * Para cada ítem del requerimiento, devuelve stock disponible (físico -
+ * reservado) por sede y lotes EN CAMINO de inversores externos. Permite
+ * al ADMIN tomar una decisión informada antes de aprobar.
+ */
+export async function getRequirementEvaluationDashboard(
+  orderId: string,
+): Promise<DashboardItemRequerimiento[]> {
+  const database = await getDatabase();
+  const order = await getPurchaseOrder(orderId);
+  if (!order) {
+    throw new Error('El requerimiento no existe en la base local.');
+  }
+  const warehouses = await database.getAllAsync<{ id: string; nombre: string }>(
+    'SELECT id, nombre FROM almacenes ORDER BY nombre ASC',
+  );
+
+  const results: DashboardItemRequerimiento[] = [];
+
+  for (const item of order.items) {
+    const stockPorSede: StockDisponiblePorSede[] = [];
+    let stockTotalDisponible = 0;
+
+    for (const warehouse of warehouses) {
+      if (!item.insumoId) {
+        stockPorSede.push({
+          almacenId: warehouse.id,
+          almacenNombre: warehouse.nombre,
+          stockFisico: 0,
+          stockReservado: 0,
+          stockDisponible: 0,
+          unidad: item.unidad,
+        });
+        continue;
+      }
+      const stock = await database.getFirstAsync<{
+        stockFisico: number;
+        stockReservado: number;
+        unidad: string;
+      }>(
+        `SELECT i.stock_actual AS stockFisico,
+          COALESCE(
+            (SELECT SUM(od2.cantidad_reservada)
+             FROM ordenes_detalle_reservas od2
+             WHERE od2.insumo_id = i.id AND od2.almacen_id = i.almacen_id),
+            0
+          ) AS stockReservado,
+          i.unidad
+         FROM insumos i
+         WHERE i.id = ? AND i.almacen_id = ?`,
+        item.insumoId,
+        warehouse.id,
+      );
+      // Fallback: si la tabla de reservas aún no existe, usa stock_actual
+      const fisico = stock?.stockFisico ?? 0;
+      const reservado = stock?.stockReservado ?? 0;
+      const disponible = Math.max(0, fisico - reservado);
+      stockTotalDisponible += disponible;
+      stockPorSede.push({
+        almacenId: warehouse.id,
+        almacenNombre: warehouse.nombre,
+        stockFisico: fisico,
+        stockReservado: reservado,
+        stockDisponible: disponible,
+        unidad: stock?.unidad ?? item.unidad,
+      });
+    }
+
+    // Lotes EN CAMINO para este insumo
+    const aportesEnCamino: AportePendientePorInsumo[] = [];
+    if (item.insumoId) {
+      const lotes = await database.getAllAsync<{
+        id: string;
+        inversorNombre: string;
+        cantidad: number;
+        fechaEstimada: string;
+      }>(
+        `SELECT id, inversor_nombre AS inversorNombre, cantidad, fecha_estimada AS fechaEstimada
+         FROM aportes_externos
+         WHERE insumo_id = ? AND estado = 'EN_CAMINO'
+         ORDER BY fecha_estimada ASC`,
+        item.insumoId,
+      );
+      for (const lote of lotes) {
+        aportesEnCamino.push({
+          aporteId: lote.id,
+          inversorNombre: lote.inversorNombre,
+          cantidadEnCamino: lote.cantidad,
+          fechaEstimada: lote.fechaEstimada,
+        });
+      }
+    }
+
+    const cobertura: DashboardItemRequerimiento['cobertura'] =
+      stockTotalDisponible >= item.cantidad
+        ? 'CUBIERTO'
+        : stockTotalDisponible > 0
+          ? 'PARCIAL'
+          : 'SIN_STOCK';
+
+    results.push({
+      insumoId: item.insumoId,
+      insumoNombre: item.nombre,
+      cantidadSolicitada: item.cantidad,
+      unidad: item.unidad,
+      stockPorSede,
+      aportesEnCamino,
+      stockTotalDisponible,
+      cobertura,
+    });
+  }
+  return results;
+}
+
+/**
+ * Calcula los KPIs de supervisión del Proceso 4 para todos los proyectos.
+ * - Ejecución presupuestal valorizada (monto despachado / presupuesto asignado)
+ * - Índice de Eficiencia Físico-Financiera (% avance físico vs % recursos consumidos)
+ * - Fill Rate de requerimientos (solicitudes atendidas / total solicitadas)
+ */
+export async function getProjectKPIs(): Promise<ProyectoKPIs[]> {
+  const database = await getDatabase();
+
+  const projects = await database.getAllAsync<{
+    id: string;
+    nombre: string;
+    caserio: string;
+    eje: string;
+    presupuestoAsignadoPen: number;
+  }>(
+    `SELECT id, nombre, caserio, eje,
+      COALESCE(presupuesto_asignado_pen, 0) AS presupuestoAsignadoPen
+     FROM proyectos ORDER BY codigo ASC`,
+  );
+
+  const results: ProyectoKPIs[] = [];
+
+  for (const project of projects) {
+    // 1. Monto valorizado despachado (solo SALIDAs cuyo destino es este proyecto)
+    const despacho = await database.getFirstAsync<{ monto: number }>(
+      `SELECT COALESCE(SUM(m.cantidad * m.costo_unitario_aplicado_pen), 0) AS monto
+       FROM movimientos_almacen m
+       WHERE m.tipo = 'SALIDA'
+         AND LOWER(m.destino_caserio) LIKE '%' || LOWER(?) || '%'`,
+      project.nombre,
+    );
+
+    // 2. Fichas de campo: avance y beneficiarios
+    const fichas = await database.getFirstAsync<{
+      totalFichas: number;
+      avancePromedio: number;
+      totalBeneficiarios: number;
+    }>(
+      `SELECT COUNT(*) AS totalFichas,
+        COALESCE(AVG(avance_fisico), 0) AS avancePromedio,
+        COALESCE(SUM(beneficiarios_atendidos), 0) AS totalBeneficiarios
+       FROM fichas_campo WHERE proyecto_id = ?`,
+      project.id,
+    );
+
+    // 3. Fill Rate: requerimientos del proyecto aprobados (total + parcial) / total creados
+    const ordenes = await database.getFirstAsync<{
+      totalSolicitudes: number;
+      solicitudesAtendidas: number;
+    }>(
+      `SELECT COUNT(*) AS totalSolicitudes,
+        SUM(CASE WHEN estado IN ('APROBADA', 'APROBADA_PARCIAL', 'DESPACHADA') THEN 1 ELSE 0 END)
+          AS solicitudesAtendidas
+       FROM ordenes_compra WHERE proyecto_id = ?`,
+      project.id,
+    );
+
+    const monto = despacho?.monto ?? 0;
+    const presupuesto = project.presupuestoAsignadoPen;
+    const pctEjecucion = presupuesto > 0 ? Math.min(100, (monto / presupuesto) * 100) : 0;
+    const pctAvance = fichas?.avancePromedio ?? 0;
+    const brecha = pctEjecucion - pctAvance;
+
+    const totalSolicitudes = ordenes?.totalSolicitudes ?? 0;
+    const solicitudesAtendidas = ordenes?.solicitudesAtendidas ?? 0;
+
+    results.push({
+      proyectoId: project.id,
+      proyectoNombre: project.nombre,
+      caserio: project.caserio,
+      eje: project.eje as ProyectoKPIs['eje'],
+      presupuestoAsignadoPen: presupuesto,
+      montoValorizadoDespachadoPen: monto,
+      pctEjecucionPresupuestal: pctEjecucion,
+      pctAvanceFisico: pctAvance,
+      brechaEficiencia: brecha,
+      alertaSobreejercicio: brecha > 20,
+      totalFichas: fichas?.totalFichas ?? 0,
+      totalBeneficiarios: fichas?.totalBeneficiarios ?? 0,
+      fillRatePct: totalSolicitudes > 0
+        ? Math.min(100, (solicitudesAtendidas / totalSolicitudes) * 100)
+        : 0,
+      totalSolicitudes,
+      solicitudesAtendidas,
+    });
+  }
+
+  return results;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// PROCESO 5 — GOBIERNO Y TOMA DE DECISIONES GERENCIALES
+// ════════════════════════════════════════════════════════════════════════════
+
+
+
+export async function getDonorAccountability(): Promise<DonorAccountabilityRow[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<DonorAccountabilityRow & { costoUnitarioPen: number }>(
+    `SELECT
+       ap.inversor_nombre AS inversorNombre,
+       i.nombre AS insumoNombre,
+       i.unidad AS insumoUnidad,
+       a_dest.nombre AS almacenNombre,
+       ap.cantidad * COALESCE(i.costo_unitario_pen, 0) AS montoDonadoPen,
+       ap.cantidad AS cantidadTotal,
+       COALESCE((
+         SELECT SUM(m_sal.cantidad)
+         FROM movimientos_almacen m_sal
+         INNER JOIN insumos i2 ON i2.id = m_sal.insumo_id
+         WHERE m_sal.tipo = 'SALIDA'
+           AND m_sal.insumo_id = ap.insumo_id
+           AND i2.almacen_id = ap.almacen_destino_id
+       ), 0) AS cantidadDespachada,
+       COALESCE((
+         SELECT SUM(m_sal.cantidad * m_sal.costo_unitario_aplicado_pen)
+         FROM movimientos_almacen m_sal
+         WHERE m_sal.tipo = 'SALIDA'
+           AND m_sal.insumo_id = ap.insumo_id
+           AND m_sal.hash_sha256 IS NOT NULL
+           AND m_sal.estado_envio = 'ENTREGADO'
+       ), 0) AS montoEntregadoConActaPen,
+       MAX(0, ap.cantidad - COALESCE((
+         SELECT SUM(m_sal.cantidad)
+         FROM movimientos_almacen m_sal
+         INNER JOIN insumos i2 ON i2.id = m_sal.insumo_id
+         WHERE m_sal.tipo = 'SALIDA' AND m_sal.insumo_id = ap.insumo_id
+           AND i2.almacen_id = ap.almacen_destino_id
+       ), 0)) AS cantidadInmovilizada,
+       COALESCE(i.costo_unitario_pen, 0) AS costoUnitarioPen,
+       CASE
+         WHEN ap.estado IN ('ALMACENADO', 'ALMACENADO_PARCIAL')
+           AND julianday('now') - julianday(ap.fecha_confirmacion) > 30
+         THEN 1 ELSE 0
+       END AS alertaInmovilizacion,
+       CASE
+         WHEN ap.fecha_confirmacion IS NOT NULL
+         THEN CAST(julianday('now') - julianday(ap.fecha_confirmacion) AS INTEGER)
+         ELSE NULL
+       END AS diasDesdeRecepcion,
+       COALESCE((
+         SELECT GROUP_CONCAT(DISTINCT m_sal.destino_caserio)
+         FROM movimientos_almacen m_sal
+         WHERE m_sal.tipo = 'SALIDA' AND m_sal.insumo_id = ap.insumo_id
+           AND m_sal.destino_caserio IS NOT NULL
+       ), '—') AS caseriosImpactados,
+       0 AS beneficiariosEstimados
+     FROM aportes_externos ap
+     INNER JOIN insumos i ON i.id = ap.insumo_id
+     INNER JOIN almacenes a_dest ON a_dest.id = ap.almacen_destino_id
+     WHERE ap.estado IN ('ALMACENADO', 'ALMACENADO_PARCIAL')
+     ORDER BY alertaInmovilizacion DESC, ap.fecha_registro DESC`,
+  );
+  return rows.map(({ costoUnitarioPen, ...r }) => ({
+    ...r,
+    montoInmovilizadoPen: r.cantidadInmovilizada * costoUnitarioPen,
+  }));
+}
+
+export async function getTerritorialDistribution(): Promise<TerritorialDistributionRow[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<Omit<TerritorialDistributionRow, 'pctDelTotal'>>(
+    `SELECT
+       a.nombre AS almacenNombre,
+       a.ubicacion AS almacenUbicacion,
+       COALESCE(SUM(m.cantidad * m.costo_unitario_aplicado_pen), 0) AS montoEjecutadoPen,
+       COUNT(m.id) AS cantidadMovimientos,
+       COALESCE((
+         SELECT COUNT(DISTINCT o.proyecto_id)
+         FROM ordenes_compra o
+         WHERE o.almacen_destino_id = a.id
+           AND o.estado IN ('APROBADA', 'APROBADA_PARCIAL', 'DESPACHADA')
+       ), 0) AS cantidadProyectosActivos
+     FROM almacenes a
+     LEFT JOIN insumos i ON i.almacen_id = a.id
+     LEFT JOIN movimientos_almacen m ON m.insumo_id = i.id AND m.tipo = 'SALIDA'
+     GROUP BY a.id, a.nombre, a.ubicacion
+     ORDER BY montoEjecutadoPen DESC`,
+  );
+  const total = rows.reduce((sum, r) => sum + r.montoEjecutadoPen, 0);
+  return rows.map((r) => ({
+    ...r,
+    pctDelTotal: total > 0 ? (r.montoEjecutadoPen / total) * 100 : 0,
+  }));
+}
+
+export async function getIntegrityRisks(): Promise<IntegrityRiskRow> {
+  const database = await getDatabase();
+  const result = await database.getFirstAsync<IntegrityRiskRow>(
+    `SELECT
+       COUNT(CASE WHEN diferencia_entrega < 0 AND estado_envio = 'ENTREGADO' THEN 1 END)
+         AS totalMermasRegistradas,
+       COALESCE(SUM(CASE
+         WHEN diferencia_entrega < 0 AND estado_envio = 'ENTREGADO'
+         THEN ABS(diferencia_entrega) * costo_unitario_aplicado_pen ELSE 0 END), 0)
+         AS montoMermasPen,
+       COUNT(CASE WHEN tipo = 'SALIDA' AND hash_sha256 IS NULL THEN 1 END)
+         AS actasSinHash,
+       COUNT(CASE WHEN tipo = 'SALIDA' AND foto_uri IS NULL THEN 1 END)
+         AS actasSinFoto,
+       COUNT(CASE
+         WHEN tipo = 'SALIDA' AND estado_envio = 'ENTREGADO'
+              AND entrega_firma_svg_paths IS NULL THEN 1 END)
+         AS actasSinFirmaEntrega,
+       COUNT(CASE
+         WHEN estado_conformidad_entrega = 'PARCIAL_CON_OBSERVACION' THEN 1 END)
+         AS entregasParciales,
+       COALESCE(SUM(CASE
+         WHEN estado_conformidad_entrega = 'PARCIAL_CON_OBSERVACION'
+         THEN ABS(diferencia_entrega) * costo_unitario_aplicado_pen ELSE 0 END), 0)
+         AS montoEntregasParciales
+     FROM movimientos_almacen`,
+  );
+  return result ?? {
+    totalMermasRegistradas: 0,
+    montoMermasPen: 0,
+    actasSinHash: 0,
+    actasSinFoto: 0,
+    actasSinFirmaEntrega: 0,
+    entregasParciales: 0,
+    montoEntregasParciales: 0,
+  };
+}
+
+export async function getOverstockAlerts(): Promise<OverstockAlertRow[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<OverstockAlertRow>(
+    `SELECT
+       i.id AS insumoId,
+       i.codigo AS insumoCodigo,
+       i.nombre AS insumoNombre,
+       i.categoria AS insumoCategoria,
+       i.unidad AS unidad,
+       a.nombre AS almacenNombre,
+       a.id AS almacenId,
+       i.stock_actual AS stockActual,
+       i.stock_minimo AS stockMinimo,
+       COALESCE(i.costo_unitario_pen, 0) AS costoUnitarioPen,
+       i.stock_actual * COALESCE(i.costo_unitario_pen, 0) AS valorStockPen,
+       CASE
+         WHEN i.stock_actual > i.stock_minimo * 1.5
+         THEN ROUND(i.stock_actual - i.stock_minimo * 1.5, 2)
+         ELSE 0
+       END AS excedente,
+       CAST(julianday('now') - julianday(
+         COALESCE(
+           (SELECT MAX(m.timestamp) FROM movimientos_almacen m
+            WHERE m.insumo_id = i.id AND m.tipo = 'ENTRADA'),
+           datetime('now', '-999 days')
+         )
+       ) AS INTEGER) AS diasSinMovimiento,
+       CASE WHEN i.stock_actual > i.stock_minimo * 1.5 THEN 1 ELSE 0 END AS esExcedente,
+       CASE
+         WHEN i.stock_actual > i.stock_minimo * 2.5 THEN 'APERTURAR_PROYECTO'
+         WHEN i.stock_actual > i.stock_minimo * 1.5 THEN 'REASIGNAR'
+         ELSE 'MONITOREAR'
+       END AS recomendacion
+     FROM insumos i
+     INNER JOIN almacenes a ON a.id = i.almacen_id
+     WHERE i.stock_actual > i.stock_minimo * 1.5
+        OR (
+          julianday('now') - julianday(
+            COALESCE(
+              (SELECT MAX(m.timestamp) FROM movimientos_almacen m
+               WHERE m.insumo_id = i.id AND m.tipo = 'ENTRADA'),
+              datetime('now', '-999 days')
+            )
+          ) > 30
+          AND i.stock_actual > 0
+        )
+     ORDER BY excedente DESC, diasSinMovimiento DESC`,
+  );
 }

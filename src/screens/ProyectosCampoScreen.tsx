@@ -13,6 +13,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { EjeProyecto, ProyectoCampoResumen } from '../core/types';
 import { colors, spacing, typography } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import { getProjectSummaries } from '../database/db';
 import { useSyncStatus } from '../services/sync/SyncProvider';
 import NuevaFichaCampoScreen from './NuevaFichaCampoScreen';
@@ -67,6 +68,7 @@ function getErrorMessage(error: unknown): string {
 
 export default function ProyectosCampoScreen() {
   const [projects, setProjects] = useState<ProyectoCampoResumen[] | null>(null);
+  const { isDesktop } = useResponsiveLayout();
   const [activeProject, setActiveProject] = useState<ProyectoCampoResumen | null>(null);
   const [searchText, setSearchText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,7 +157,7 @@ export default function ProyectosCampoScreen() {
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.page}
+        contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -249,7 +251,7 @@ export default function ProyectosCampoScreen() {
                     <Text style={styles.groupCountText}>{group.projects.length}</Text>
                   </View>
                 </View>
-                <View style={styles.projectList}>
+                <View style={[styles.projectList, isDesktop && styles.projectListDesktop]}>
                   {group.projects.map((project) => (
                     <ProjectCard
                       key={project.id}
@@ -299,6 +301,7 @@ interface ProjectCardProps {
 }
 
 function ProjectCard({ project, onPress }: ProjectCardProps) {
+  const { isDesktop } = useResponsiveLayout();
   const pending = project.pendientesSync + project.erroresSync;
   const status = pending > 0
     ? { label: `${pending} pendiente${pending === 1 ? '' : 's'} de sincronizar`, icon: 'cloud-upload-outline' as const, pending: true }
@@ -310,7 +313,11 @@ function ProjectCard({ project, onPress }: ProjectCardProps) {
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.projectCard, pressed && styles.pressedCard]}
+      style={({ pressed }) => [
+        styles.projectCard,
+        isDesktop && styles.projectGridItem,
+        pressed && styles.pressedCard,
+      ]}
     >
       <View style={styles.projectCardTop}>
         <Text style={styles.projectCode}>{project.codigo}</Text>
@@ -496,6 +503,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   projectList: { gap: 9 },
+  pageDesktop: {
+    maxWidth: 1120,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  projectListDesktop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  projectGridItem: {
+    flexBasis: '32%',
+    flexGrow: 0,
+  },
   projectCard: {
     padding: 13,
     borderWidth: 1,

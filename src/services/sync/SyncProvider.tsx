@@ -20,6 +20,7 @@ interface SyncContextValue {
   pendingMovementCount: number;
   pendingFieldCount: number;
   pendingOrderCount: number;
+  pendingAporteCount: number;
   pendingApprovalOrderCount: number;
   refreshTrigger: number;
   queue: SyncQueueEntry[];
@@ -39,6 +40,7 @@ export function SyncProvider({ children }: PropsWithChildren) {
     pendingMovementCount: number;
     pendingFieldCount: number;
     pendingOrderCount: number;
+    pendingAporteCount: number;
     pendingApprovalOrderCount: number;
     queue: SyncQueueEntry[];
   } | null>(null);
@@ -53,8 +55,9 @@ export function SyncProvider({ children }: PropsWithChildren) {
   const pendingMovementCount = dashboard?.pendingMovementCount ?? 0;
   const pendingFieldCount = dashboard?.pendingFieldCount ?? 0;
   const pendingOrderCount = dashboard?.pendingOrderCount ?? 0;
+  const pendingAporteCount = dashboard?.pendingAporteCount ?? 0;
   const pendingApprovalOrderCount = dashboard?.pendingApprovalOrderCount ?? 0;
-  const pendingCount = pendingMovementCount + pendingFieldCount + pendingOrderCount;
+  const pendingCount = pendingMovementCount + pendingFieldCount + pendingOrderCount + pendingAporteCount;
   const queue = dashboard?.queue ?? EMPTY_QUEUE;
 
   const refreshPendingCount = useCallback(async () => {
@@ -165,6 +168,7 @@ export function SyncProvider({ children }: PropsWithChildren) {
       pendingMovementCount,
       pendingFieldCount,
       pendingOrderCount,
+      pendingAporteCount,
       pendingApprovalOrderCount,
       refreshTrigger,
       queue,
@@ -180,6 +184,7 @@ export function SyncProvider({ children }: PropsWithChildren) {
       pendingMovementCount,
       pendingFieldCount,
       pendingOrderCount,
+      pendingAporteCount,
       pendingApprovalOrderCount,
       refreshTrigger,
       queue,

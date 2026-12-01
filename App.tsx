@@ -1,5 +1,5 @@
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   NavigationContainer,
   NavigationIndependentTree,
@@ -11,7 +11,7 @@ import { initDatabase } from './src/database/db';
 import { AuthProvider } from './src/services/auth/AuthProvider';
 import { NetworkProvider } from './src/services/sync/NetworkProvider';
 import { SyncProvider } from './src/services/sync/SyncProvider';
-import { colors, spacing } from './src/core/theme';
+import { colors, layout, spacing } from './src/core/theme';
 import AppNavigator from './src/navigation/AppNavigator';
 import type { RootStackParamList } from './src/navigation/types';
 import SplashScreen from './src/screens/SplashScreen';
@@ -110,13 +110,25 @@ export default function App() {
 }
 
 function ResponsiveViewport({ children }: PropsWithChildren) {
-  return Platform.OS === 'web'
-    ? (
-      <View style={styles.webViewport}>
-        <View style={styles.webApp}>{children}</View>
-      </View>
-    )
-    : <View style={styles.mobileViewport}>{children}</View>;
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 1024;
+  const isTablet = width >= 768 && width < 1024;
+
+  if (Platform.OS !== 'web') {
+    return <View style={styles.mobileViewport}>{children}</View>;
+  }
+
+  const frameWidth = isDesktop
+    ? layout.desktopFrameWidth
+    : isTablet
+      ? layout.tabletFrameWidth
+      : 540;
+
+  return (
+    <View style={styles.webViewport}>
+      <View style={[styles.webApp, { maxWidth: frameWidth }]}>{children}</View>
+    </View>
+  );
 }
 
 function RootNavigator() {
@@ -140,13 +152,12 @@ const styles = StyleSheet.create({
   webViewport: {
     flex: 1,
     minHeight: '100vh',
-    paddingVertical: 24,
     backgroundColor: '#e9ecef',
   },
   webApp: {
     flex: 1,
     width: '100%',
-    maxWidth: 540,
+    minHeight: '100vh',
     alignSelf: 'center',
     overflow: 'hidden',
     backgroundColor: colors.background,

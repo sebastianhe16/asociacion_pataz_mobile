@@ -15,11 +15,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {
-  CameraView,
-  useCameraPermissions,
-  type BarcodeScanningResult,
-} from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -27,12 +22,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   Almacen,
   CategoriaInsumo,
-  EstadoOrdenCompra,
   OrigenMovimiento,
   TipoMovimiento,
   WarehouseMovementRecord,
 } from '../core/types';
-import { colors, spacing, typography } from '../core/theme';
+import { colors, layout, spacing, typography } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import {
   findInventoryItemByCode,
   getAllInventoryItems,
@@ -44,8 +39,8 @@ import {
   type InventoryBalance,
 } from '../database/db';
 import SignaturePad from '../components/SignaturePad';
+import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import ActaEntregaModal from './ActaEntregaModal';
-import OrdenesCompraView from './OrdenesCompraView';
 import { persistEvidencePhoto } from '../services/warehouse/evidencePhotoService';
 import { useSyncStatus } from '../services/sync/SyncProvider';
 import { useAuth } from '../services/auth/AuthProvider';
@@ -106,19 +101,11 @@ export default function AlmacenesScreen() {
   const [actaJustRegistered, setActaJustRegistered] = useState(false);
   const [actaSyncMessage, setActaSyncMessage] = useState<string | undefined>();
   const [trackingMovement, setTrackingMovement] = useState<WarehouseMovementRecord | null>(null);
-  const [orderDeficitPrefill, setOrderDeficitPrefill] = useState<{
-    insumoId: string;
-    cantidad: number;
-  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [activeView, setActiveView] = useState<'INVENTARIO' | 'ORDENES'>('INVENTARIO');
-  const [initialOrderFilter, setInitialOrderFilter] = useState<EstadoOrdenCompra | undefined>();
-  const [orderFilterRequestId, setOrderFilterRequestId] = useState(0);
-  const [createOrderRequested, setCreateOrderRequested] = useState(false);
   const [pendingDefaultMovement, setPendingDefaultMovement] = useState(false);
-  const [permission, requestPermission] = useCameraPermissions();
+  const { isDesktop } = useResponsiveLayout();
   const scanHandled = useRef(false);
   const { pendingApprovalOrderCount, refreshPendingCount, refreshTrigger, synchronize } = useSyncStatus();
   const { isOnline } = useNetworkStatus();
@@ -261,43 +248,23 @@ export default function AlmacenesScreen() {
   useEffect(() => {
     const params = route.params;
     if (!params || !(
-      params.initialView
-      || params.initialCategoryFilter
-      || params.initialOrderFilter
-      || params.createOrder
+      params.initialCategoryFilter
       || params.openMovement
+      || params.movementPrefill
     )) {
       return;
     }
     const timer = setTimeout(() => {
-      if (params.initialView) {
-        setActiveView(params.initialView);
-      }
       if (params.initialCategoryFilter) {
         setCategoryFilter(params.initialCategoryFilter);
       }
-      if (params.initialOrderFilter) {
-        setInitialOrderFilter(params.initialOrderFilter);
-        setOrderFilterRequestId((current) => current + 1);
-        setActiveView('ORDENES');
-      } else if (params.initialView) {
-        setInitialOrderFilter(undefined);
-        setOrderFilterRequestId((current) => current + 1);
-      }
-      if (params.createOrder) {
-        setCreateOrderRequested(true);
-        setActiveView('ORDENES');
-      }
       if (params.openMovement) {
         setPendingDefaultMovement(true);
-        setActiveView('INVENTARIO');
       }
       navigation.setParams({
-        initialView: undefined,
         initialCategoryFilter: undefined,
-        initialOrderFilter: undefined,
-        createOrder: undefined,
         openMovement: undefined,
+        movementPrefill: undefined,
       });
     }, 0);
     return () => clearTimeout(timer);
@@ -397,7 +364,7 @@ export default function AlmacenesScreen() {
     }
   }, []);
 
-  const handleBarcodeScanned = useCallback(async ({ data }: BarcodeScanningResult) => {
+  const handleBarcodeScanned = useCallback(async (data: string) => {
     if (scanHandled.current) {
       return;
     }
@@ -455,7 +422,7 @@ export default function AlmacenesScreen() {
             firmaSvgPaths: signatureSvgPaths,
           }
           : undefined,
-      });
+      }, user!);
       await loadInventory(selectedItem.almacenId);
       await Promise.all([
         loadInventoryBalances(),
@@ -518,74 +485,7 @@ export default function AlmacenesScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.segmentedControl}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: activeView === 'INVENTARIO' }}
-            onPress={() => setActiveView('INVENTARIO')}
-            style={[styles.segmentTab, activeView === 'INVENTARIO' && styles.segmentTabSelected]}
-          >
-            <MaterialCommunityIcons
-              name="warehouse"
-              size={17}
-              color={activeView === 'INVENTARIO' ? colors.onPrimary : colors.textSecondary}
-            />
-
-            <Text style={[styles.segmentText, activeView === 'INVENTARIO' && styles.segmentTextSelected]}>
-              Inventario
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: activeView === 'ORDENES' }}
-            onPress={() => setActiveView('ORDENES')}
-            style={[styles.segmentTab, activeView === 'ORDENES' && styles.segmentTabSelected]}
-          >
-            <MaterialCommunityIcons
-              name="file-document-multiple-outline"
-              size={17}
-              color={activeView === 'ORDENES' ? colors.onPrimary : colors.textSecondary}
-            />
-            <Text style={[styles.segmentText, activeView === 'ORDENES' && styles.segmentTextSelected]}>
-              Órdenes de Compra
-            </Text>
-            {pendingApprovalOrderCount > 0 && (
-              <View style={[styles.segmentBadge, activeView === 'ORDENES' && styles.segmentBadgeSelected]}>
-                <Text style={[styles.segmentBadgeText, activeView === 'ORDENES' && styles.segmentBadgeTextSelected]}>
-                  {pendingApprovalOrderCount}
-                </Text>
-              </View>
-            )}
-          </Pressable>
-        </View>
-        {activeView === 'ORDENES' ? (
-          <OrdenesCompraView
-            deficitPrefill={orderDeficitPrefill}
-            onDeficitPrefillConsumed={() => setOrderDeficitPrefill(null)}
-            onOrdersChanged={() => void loadInventoryBalances()}
-            initialFilter={initialOrderFilter}
-            initialFilterRequestId={orderFilterRequestId}
-            createOrderRequested={createOrderRequested}
-            onCreateOrderRequestConsumed={() => setCreateOrderRequested(false)}
-            onStartDispatch={(order) => {
-              const requestedItem = order.items[0];
-              const catalogItem = requestedItem?.insumoId
-                ? inventoryCatalog.find((item) => item.id === requestedItem.insumoId) ?? null
-                : inventoryCatalog.find((item) =>
-                  item.nombre.toLocaleLowerCase() === requestedItem?.nombre.toLocaleLowerCase(),
-                ) ?? null;
-              setSelectedWarehouseId(order.almacenDestinoId);
-              setActiveView('INVENTARIO');
-              openMovementForm(catalogItem, {
-                type: 'SALIDA',
-                quantity: requestedItem ? String(requestedItem.cantidad) : '1',
-                destination: order.proyectoNombre,
-              });
-            }}
-          />
-        ) : (
-          <>
-        {deficitItems.length > 0 && (
+                {deficitItems.length > 0 && (
           <Pressable
             accessibilityRole="button"
             onPress={() => setCategoryFilter('Desbalances')}
@@ -659,7 +559,11 @@ export default function AlmacenesScreen() {
             onPress={() => openMovementForm()}
             primary
           />
-          <ActionButton icon="qrcode-scan" label="Escanear QR" onPress={startScanner} />
+          <ActionButton
+            icon={Platform.OS === 'web' ? 'barcode' : 'qrcode-scan'}
+            label={Platform.OS === 'web' ? 'Ingresar código' : 'Escanear QR'}
+            onPress={startScanner}
+          />
         </View>
 
         <View style={styles.searchBox}>
@@ -766,19 +670,16 @@ export default function AlmacenesScreen() {
             </Text>
           </View>
         ) : (
-          <View style={styles.inventoryList}>
+          <View style={[styles.inventoryList, isDesktop && styles.gridTwoColumns]}>
             {visibleInventory.map((item) => (
               categoryFilter === 'Desbalances' ? (
                 <DesbalanceCard
                   key={item.id}
                   item={item as InventoryBalance}
-                  onCreateOrder={user?.roleKey === 'CAMPO' ? () => {
-                    setOrderDeficitPrefill({
-                      insumoId: item.id,
-                      cantidad: Math.abs((item as InventoryBalance).diferencia),
-                    });
-                    setActiveView('ORDENES');
-                  } : undefined}
+                  onCreateOrder={user?.roleKey === 'OPERARIO' ? () => navigation.navigate('Requerimientos', {
+                      createOrder: true,
+                      deficitPrefill: { insumoId: item.id, cantidad: Math.abs((item as InventoryBalance).diferencia) },
+                    }) : undefined}
                 />
               ) : (
                 <InventoryCard
@@ -803,7 +704,7 @@ export default function AlmacenesScreen() {
             <Text style={styles.emptyCopy}>Aún no hay movimientos registrados en esta sede.</Text>
           </View>
         ) : (
-          <View style={styles.movementHistoryList}>
+          <View style={[styles.movementHistoryList, isDesktop && styles.gridTwoColumns]}>
             {recentMovements.map((movement) => (
               <WarehouseMovementCard
                 key={movement.id}
@@ -821,8 +722,6 @@ export default function AlmacenesScreen() {
         )}
 
         <ConnectionBanner isOnline={isOnline} />
-          </>
-        )}
       </ScrollView>
 
       {toastMessage && (
@@ -917,12 +816,10 @@ export default function AlmacenesScreen() {
         }}
       />
 
-      <ScannerModal
+      <BarcodeScannerModal
         visible={scannerOpen}
-        permission={permission}
-        requestPermission={requestPermission}
         onClose={() => setScannerOpen(false)}
-        onBarcodeScanned={handleBarcodeScanned}
+        onCodeScanned={(data) => void handleBarcodeScanned(data)}
       />
     </SafeAreaView>
   );
@@ -959,12 +856,17 @@ interface InventoryCardProps {
 
 function InventoryCard({ item, onPress }: InventoryCardProps) {
   const isLowStock = item.stockActual <= item.stockMinimo;
+  const { isDesktop } = useResponsiveLayout();
 
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.inventoryCard, pressed && styles.pressedCard]}
+      style={({ pressed }) => [
+        styles.inventoryCard,
+        isDesktop && styles.gridItem,
+        pressed && styles.pressedCard,
+      ]}
     >
       <View style={styles.itemIcon}>
         <MaterialCommunityIcons name={categoryIcon[item.categoria]} size={23} color={colors.primary} />
@@ -1017,8 +919,9 @@ function DesbalanceCard({
   item: InventoryBalance;
   onCreateOrder?: () => void;
 }) {
+  const { isDesktop } = useResponsiveLayout();
   return (
-    <View style={styles.desbalanceCard}>
+    <View style={[styles.desbalanceCard, isDesktop && styles.gridItem]}>
       <View style={styles.desbalanceHeading}>
         <View style={styles.itemIcon}>
           <MaterialCommunityIcons name={categoryIcon[item.categoria]} size={22} color={colors.primary} />
@@ -1093,8 +996,9 @@ function WarehouseMovementCard({
       minute: '2-digit',
     });
   const stateLabel = movement.estadoEnvio?.replace(/_/g, ' ') ?? '';
+  const { isDesktop } = useResponsiveLayout();
   return (
-    <View style={styles.movementHistoryCard}>
+    <View style={[styles.movementHistoryCard, isDesktop && styles.gridItem]}>
       <View style={[styles.movementHistoryIcon, movement.tipo === 'SALIDA' && styles.movementHistoryExitIcon]}>
         <MaterialCommunityIcons
           name={movement.tipo === 'SALIDA' ? 'arrow-up-right' : 'arrow-down-left'}
@@ -1217,6 +1121,7 @@ function MovementModal({
   onOpenScanner,
   onSubmit,
 }: MovementModalProps) {
+  const { isDesktop } = useResponsiveLayout();
   const [itemSearch, setItemSearch] = useState('');
   const [showItemPicker, setShowItemPicker] = useState(false);
   const filteredItems = inventoryItems.filter((candidate) =>
@@ -1248,7 +1153,7 @@ function MovementModal({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
-            contentContainerStyle={styles.modalContent}
+            contentContainerStyle={[styles.modalContent, isDesktop && styles.modalContentDesktop]}
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.modalHeading}>
@@ -1705,96 +1610,6 @@ function OriginButton({ active, label, icon, onPress }: OriginButtonProps) {
   );
 }
 
-interface ScannerModalProps {
-  visible: boolean;
-  permission: ReturnType<typeof useCameraPermissions>[0];
-  requestPermission: ReturnType<typeof useCameraPermissions>[1];
-  onClose: () => void;
-  onBarcodeScanned: (result: BarcodeScanningResult) => void;
-}
-
-function ScannerModal({
-  visible,
-  permission,
-  requestPermission,
-  onClose,
-  onBarcodeScanned,
-}: ScannerModalProps) {
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={onClose}
-    >
-      <SafeAreaView style={styles.scannerSafeArea}>
-        <View style={styles.scannerHeader}>
-          <View>
-            <Text style={styles.eyebrow}>IDENTIFICACIÓN DE INSUMOS</Text>
-            <Text style={styles.scannerTitle}>Escanear código</Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cerrar escáner"
-            onPress={onClose}
-            style={styles.scannerClose}
-          >
-            <MaterialCommunityIcons name="close" size={22} color={colors.text} />
-          </Pressable>
-        </View>
-        <View style={styles.cameraFrame}>
-          {permission?.granted ? (
-            <>
-              <CameraView
-                style={styles.camera}
-                facing="back"
-                barcodeScannerSettings={{
-                  barcodeTypes: ['qr', 'ean13', 'ean8', 'code128', 'code39'],
-                }}
-                onBarcodeScanned={onBarcodeScanned}
-              />
-              <View pointerEvents="none" style={styles.scanTarget}>
-                <View style={styles.scanCornerTopLeft} />
-                <View style={styles.scanCornerTopRight} />
-                <View style={styles.scanCornerBottomLeft} />
-                <View style={styles.scanCornerBottomRight} />
-              </View>
-            </>
-          ) : permission ? (
-            <View style={styles.permissionContent}>
-              <MaterialCommunityIcons name="camera-lock-outline" size={42} color={colors.primary} />
-              <Text style={styles.permissionTitle}>Permiso de cámara requerido</Text>
-              <Text style={styles.permissionCopy}>
-                Autoriza el acceso para leer códigos QR o de barras de los insumos.
-              </Text>
-              {permission.canAskAgain && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={requestPermission}
-                  style={styles.permissionButton}
-                >
-                  <Text style={styles.permissionButtonText}>Permitir acceso a cámara</Text>
-                </Pressable>
-              )}
-            </View>
-          ) : (
-            <View style={styles.permissionContent}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.permissionCopy}>Verificando permisos de cámara…</Text>
-            </View>
-          )}
-        </View>
-        <View style={styles.scannerFooter}>
-          <MaterialCommunityIcons name="barcode-scan" size={20} color={colors.primary} />
-          <Text style={styles.scannerFooterText}>
-            Centra el código dentro del marco. También se aceptan códigos de barras compatibles.
-          </Text>
-        </View>
-      </SafeAreaView>
-    </Modal>
-  );
-}
-
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -2043,6 +1858,15 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   inventoryList: { gap: 10 },
+  gridTwoColumns: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  gridItem: {
+    flexBasis: '48.5%',
+    flexGrow: 0,
+  },
   desbalanceCard: {
     gap: 12,
     padding: 13,
@@ -2332,6 +2156,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   modalFlex: { flex: 1 },
+  modalContentDesktop: {
+    width: '100%',
+    maxWidth: layout.modalMaxWidth,
+    alignSelf: 'center',
+  },
   modalContent: {
     padding: spacing.md,
     paddingBottom: spacing.xl,
@@ -2688,136 +2517,5 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 11,
     lineHeight: 16,
-  },
-  scannerSafeArea: {
-    flex: 1,
-    padding: spacing.md,
-    backgroundColor: colors.background,
-  },
-  scannerHeader: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.md,
-  },
-  scannerTitle: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    marginTop: 3,
-  },
-  scannerClose: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 21,
-    backgroundColor: colors.surface,
-  },
-  cameraFrame: {
-    flex: 1,
-    minHeight: 300,
-    overflow: 'hidden',
-    borderRadius: 18,
-    backgroundColor: '#13241B',
-  },
-  camera: { flex: 1 },
-  scanTarget: {
-    position: 'absolute',
-    top: '30%',
-    left: '12%',
-    right: '12%',
-    height: 170,
-  },
-  scanCornerTopLeft: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 34,
-    height: 34,
-    borderTopWidth: 4,
-    borderLeftWidth: 4,
-    borderColor: '#FFFFFF',
-    borderTopLeftRadius: 10,
-  },
-  scanCornerTopRight: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 34,
-    height: 34,
-    borderTopWidth: 4,
-    borderRightWidth: 4,
-    borderColor: '#FFFFFF',
-    borderTopRightRadius: 10,
-  },
-  scanCornerBottomLeft: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    width: 34,
-    height: 34,
-    borderBottomWidth: 4,
-    borderLeftWidth: 4,
-    borderColor: '#FFFFFF',
-    borderBottomLeftRadius: 10,
-  },
-  scanCornerBottomRight: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 34,
-    height: 34,
-    borderBottomWidth: 4,
-    borderRightWidth: 4,
-    borderColor: '#FFFFFF',
-    borderBottomRightRadius: 10,
-  },
-  permissionContent: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    padding: spacing.lg,
-    backgroundColor: colors.surface,
-  },
-  permissionTitle: {
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  permissionCopy: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  permissionButton: {
-    minHeight: 46,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: 11,
-    backgroundColor: colors.primary,
-    marginTop: spacing.sm,
-  },
-  permissionButtonText: {
-    color: colors.onPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  scannerFooter: {
-    minHeight: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: 2,
-  },
-  scannerFooterText: {
-    flex: 1,
-    color: colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
   },
 });

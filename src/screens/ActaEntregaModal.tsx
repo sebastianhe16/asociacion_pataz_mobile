@@ -13,8 +13,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import type { WarehouseMovementRecord } from '../core/types';
-import { colors, spacing } from '../core/theme';
-import { shareDeliveryActPdf } from '../services/pdf/actaPdfService';
+import { colors, spacing , layout } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
+import { shareDeliveryActPdf, shareActaSalidaPdf } from '../services/pdf/actaPdfService';
 import { parseSignaturePaths, createPassportHash } from '../services/warehouse/passportIntegrity';
 import { InfoBanner } from '../components/StepIndicator';
 
@@ -63,6 +64,7 @@ export default function ActaEntregaModal({
   onOpenTracking,
   onClose,
 }: ActaEntregaModalProps) {
+  const { isDesktop } = useResponsiveLayout();
   const [integrityResult, setIntegrityResult] = useState<IntegrityResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
@@ -131,6 +133,19 @@ export default function ActaEntregaModal({
     };
   }, [movement, visible]);
 
+  const exportSalidaPdf = async () => {
+    if (!movement) return;
+    setIsExporting(true);
+    try {
+      await shareActaSalidaPdf(movement);
+      setExportResult({ movementId: movement.id, message: 'Acta de Salida (PDF 1) preparada para compartir.' });
+    } catch (error) {
+      setExportResult({ movementId: movement.id, message: error instanceof Error ? error.message : 'No se pudo generar el acta de salida.' });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const exportPdf = async () => {
     if (!movement) {
       return;
@@ -141,7 +156,9 @@ export default function ActaEntregaModal({
       await shareDeliveryActPdf(movement);
       setExportResult({
         movementId: movement.id,
-        message: 'Acta PDF preparada para guardar o compartir.',
+        message: movement.estadoEnvio === 'ENTREGADO'
+          ? 'Acta de Entrega (PDF 2) preparada para guardar o compartir.'
+          : 'Acta preparada para guardar o compartir.',
       });
     } catch (error) {
       setExportResult({
@@ -166,7 +183,9 @@ export default function ActaEntregaModal({
         <View style={styles.header}>
           <View style={styles.headerCopy}>
             <Text style={styles.eyebrow}>ASOCIACIÓN PATAZ</Text>
-            <Text style={styles.title}>Acta Digital de Entrega</Text>
+            <Text style={styles.title}>
+              {movement?.estadoEnvio === 'ENTREGADO' ? 'Acta de Entrega (PDF 2)' : 'Acta de Entrega'}
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -191,7 +210,7 @@ export default function ActaEntregaModal({
         {movement && (
           <>
             <ScrollView
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.integrityCard}>
@@ -365,6 +384,25 @@ export default function ActaEntregaModal({
               <Pressable
                 accessibilityRole="button"
                 disabled={isExporting || integrity !== 'verified'}
+                onPress={exportSalidaPdf}
+                style={[
+                  styles.exportButton,
+                  styles.exportButtonSecondary,
+                  (isExporting || integrity !== 'verified') && styles.disabledButton,
+                ]}
+              >
+                {isExporting ? (
+                  <ActivityIndicator color={colors.primary} />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="file-export-outline" size={21} color={colors.primary} />
+                    <Text style={styles.exportButtonSecondaryText}>Acta de Salida (PDF 1)</Text>
+                  </>
+                )}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isExporting || integrity !== 'verified'}
                 onPress={exportPdf}
                 style={[
                   styles.exportButton,
@@ -377,7 +415,9 @@ export default function ActaEntregaModal({
                   <>
                     <MaterialCommunityIcons name="file-pdf-box" size={21} color={colors.onPrimary} />
                     <Text style={styles.exportButtonText}>
-                      {showPostSaveActions ? '1. Descargar Acta en PDF' : 'Descargar / Compartir Acta en PDF'}
+                      {movement.estadoEnvio === 'ENTREGADO'
+                        ? 'Acta de Entrega (PDF 2)'
+                        : showPostSaveActions ? '1. Descargar Acta en PDF' : 'Descargar / Compartir Acta en PDF'}
                     </Text>
                   </>
                 )}
@@ -588,6 +628,16 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: colors.primary,
   },
+  exportButtonSecondary: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  exportButtonSecondaryText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
   exportButtonText: {
     color: colors.onPrimary,
     fontSize: 13,
@@ -606,4 +656,9 @@ const styles = StyleSheet.create({
   },
   trackingButtonText: { color: colors.primary, fontSize: 12, fontWeight: '800' },
   disabledButton: { opacity: 0.6 },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: layout.modalMaxWidth,
+    alignSelf: 'center',
+  },
 });

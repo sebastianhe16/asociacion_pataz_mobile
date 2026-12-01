@@ -3,12 +3,14 @@ import { useNavigation } from '@react-navigation/native';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import { useAuth } from '../services/auth/AuthProvider';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 
 export function Header() {
   const { user } = useAuth();
+  const { isDesktop } = useResponsiveLayout();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   return (
@@ -30,6 +32,12 @@ export function Header() {
           onPress={() => navigation.navigate('Profile')}
           style={styles.profile}
         >
+          {isDesktop && user && (
+            <View style={styles.profileCopy}>
+              <Text style={styles.profileName} numberOfLines={1}>{user.nombreCompleto}</Text>
+              <Text style={styles.profileRole} numberOfLines={1}>{user.rol}</Text>
+            </View>
+          )}
           {user ? (
             <Text style={styles.initials}>{user.iniciales}</Text>
           ) : (
@@ -88,14 +96,28 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   profile: {
-    width: 42,
-    height: 42,
+    minHeight: 42,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 21,
+    gap: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
+    borderRadius: 21,
     backgroundColor: '#F7F9F8',
+    paddingHorizontal: 8,
+  },
+  profileCopy: {
+    alignItems: 'flex-end',
+    gap: 1,
+  },
+  profileName: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  profileRole: {
+    color: colors.textSecondary,
+    fontSize: 10,
   },
   initials: {
     color: colors.primary,

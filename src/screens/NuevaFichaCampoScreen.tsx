@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,15 +12,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { EjeProyecto, ProyectoCampoResumen } from '../core/types';
-import { colors, spacing } from '../core/theme';
+import { colors, spacing, layout } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import { insertFichaCampo } from '../database/db';
+import { persistEvidencePhoto } from '../services/warehouse/evidencePhotoService';
 import { ConnectionBanner, InfoBanner } from '../components/StepIndicator';
 import { useNetworkStatus } from '../services/sync/NetworkProvider';
 import { useSyncStatus } from '../services/sync/SyncProvider';
+import { useAuth } from '../services/auth/AuthProvider';
 
 interface NuevaFichaCampoScreenProps {
   visible: boolean;
@@ -78,10 +83,17 @@ export default function NuevaFichaCampoScreen({
   onClose,
   onSaved,
 }: NuevaFichaCampoScreenProps) {
+  const { isDesktop } = useResponsiveLayout();
   const [dni, setDni] = useState('');
   const [beneficiaryName, setBeneficiaryName] = useState('');
   const [activity, setActivity] = useState('');
   const [observations, setObservations] = useState('');
+  const [avanceFisico, setAvanceFisico] = useState('0');
+  const [beneficiariosAtendidos, setBeneficiariosAtendidos] = useState('1');
+  const [gastoValorizado, setGastoValorizado] = useState('0');
+  const [incidencia, setIncidencia] = useState('');
+  const [fotoEvidenciaUri, setFotoEvidenciaUri] = useState<string | null>(null);
+  const [isHandlingPhoto, setIsHandlingPhoto] = useState(false);
   const [coordinates, setCoordinates] = useState<CapturedCoordinates | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -89,6 +101,26 @@ export default function NuevaFichaCampoScreen({
   const [isSaving, setIsSaving] = useState(false);
   const { isOnline } = useNetworkStatus();
   const { synchronize } = useSyncStatus();
+  const { user } = useAuth();
+
+  const choosePhoto = useCallback(async () => {
+    setIsHandlingPhoto(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.65,
+      });
+      if (!result.canceled) {
+        const asset = result.assets[0];
+        setFotoEvidenciaUri(await persistEvidencePhoto(asset.uri, asset.fileName));
+      }
+    } catch {
+      // silently ignore
+    } finally {
+      setIsHandlingPhoto(false);
+    }
+     
+  }, []);
 
   const activities = useMemo(
     () => ACTIVITIES_BY_AXIS[project.eje],
@@ -156,15 +188,23 @@ export default function NuevaFichaCampoScreen({
 
     setIsSaving(true);
     try {
+      if (!user) {
+        throw new Error('No se encontró la sesión activa.');
+      }
       await insertFichaCampo({
         proyectoId: project.id,
         beneficiarioDni: dni,
         beneficiarioNombre: beneficiaryName,
         actividadRealizada: activity,
         observaciones: observations,
+        avanceFisico: Number(avanceFisico.replace(',', '.')) || 0,
+        beneficiariosAtendidos: Number(beneficiariosAtendidos) || 1,
+        gastoValorizado: Number(gastoValorizado.replace(',', '.')) || 0,
+        incidencia: incidencia.trim() || null,
+        fotoEvidenciaUri,
         latitud: coordinates?.latitude ?? null,
         longitud: coordinates?.longitude ?? null,
-      });
+      }, user);
       const syncResult = isOnline ? await synchronize() : null;
       onSaved(syncResult !== null && syncResult.remainingCount === 0
         ? 'Ficha registrada y sincronizada con SISGEAP.'
@@ -189,7 +229,7 @@ export default function NuevaFichaCampoScreen({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -292,6 +332,126 @@ export default function NuevaFichaCampoScreen({
                   );
                 })}
               </View>
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Avance y gasto de la visita</Text>
+              <Text style={styles.sectionHint}>Según lo observado en la visita de campo.</Text>
+              <View style={styles.tripleRow}>
+                <View style={styles.tripleItem}>
+                  <Text style={styles.label}>Avance físico (%)</Text>
+                  <TextInput
+                    accessibilityLabel="Avance físico"
+                    value={avanceFisico}
+                    onChangeText={setAvanceFisico}
+                    keyboardType="decimal-pad"
+                    style={styles.inputShort}
+                  />
+                </View>
+                <View style={styles.tripleItem}>
+                  <Text style={styles.label}>Beneficiarios atendidos</Text>
+                  <TextInput
+                    accessibilityLabel="Beneficiarios atendidos"
+                    value={beneficiariosAtendidos}
+                    onChangeText={setBeneficiariosAtendidos}
+                    keyboardType="number-pad"
+                    style={styles.inputShort}
+                  />
+                </View>
+                <View style={styles.tripleItem}>
+                  <Text style={styles.label}>Gasto valorizado (S/)</Text>
+                  <TextInput
+                    accessibilityLabel="Gasto valorizado"
+                    value={gastoValorizado}
+                    onChangeText={setGastoValorizado}
+                    keyboardType="decimal-pad"
+                    style={styles.inputShort}
+                  />
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <View style={styles.notesHeader}>
+                <View>
+                  <Text style={styles.sectionTitle}>Observaciones de campo</Text>
+                  <Text style={styles.sectionHint}>Agrega contexto útil para el seguimiento.</Text>
+                </View>
+                <MaterialCommunityIcons name="note-text-outline" size={21} color={colors.primary} />
+              </View>
+              <TextInput
+                accessibilityLabel="Observaciones de campo"
+                value={observations}
+                onChangeText={setObservations}
+                placeholder="Describe hallazgos, acuerdos o necesidades..."
+                placeholderTextColor={colors.textSecondary}
+                style={styles.observationsInput}
+                multiline
+                textAlignVertical="top"
+              />
+              <Text style={styles.quickNotesLabel}>Notas rápidas</Text>
+              <View style={styles.quickNotes}>
+                {QUICK_NOTES.map((note) => {
+                  const selected = observations.split(' · ').includes(note);
+                  return (
+                    <Pressable
+                      key={note}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => toggleQuickNote(note)}
+                      style={[styles.quickNote, selected && styles.quickNoteSelected]}
+                    >
+                      <Text style={[styles.quickNoteText, selected && styles.quickNoteTextSelected]}>
+                        {note}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Incidencias detectadas</Text>
+              <Text style={styles.sectionHint}>Registra problemas u observaciones críticas (máx. 500 caracteres).</Text>
+              <TextInput
+                accessibilityLabel="Incidencias detectadas"
+                value={incidencia}
+                onChangeText={setIncidencia}
+                placeholder="Ej. Beneficiario reporta daño en equipos entregados..."
+                placeholderTextColor={colors.textSecondary}
+                style={styles.observationsInput}
+                multiline
+                textAlignVertical="top"
+                maxLength={500}
+              />
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Fotografía de evidencia</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void choosePhoto()}
+                disabled={isHandlingPhoto}
+                style={[styles.locationButton, styles.locationButtonPrimary]}
+              >
+                {isHandlingPhoto ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="camera-outline" size={19} color={colors.onPrimary} />
+                    <Text style={styles.locationButtonPrimaryText}>
+                      {fotoEvidenciaUri ? 'Cambiar fotografía' : 'Adjuntar evidencia fotográfica'}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+              {fotoEvidenciaUri && (
+                <Image
+                  source={{ uri: fotoEvidenciaUri }}
+                  style={styles.fotoEvidencia}
+                  resizeMode="cover"
+                />
+              )}
             </View>
 
             <View style={styles.section}>
@@ -742,4 +902,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   disabledButton: { opacity: 0.65 },
+  tripleRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  tripleItem: {
+    flex: 1,
+    gap: 4,
+  },
+  inputShort: {
+    minHeight: 46,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: '#FCFDFC',
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  fotoEvidencia: {
+    width: '100%',
+    height: 160,
+    borderRadius: 11,
+    marginTop: spacing.sm,
+    backgroundColor: colors.background,
+  },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: layout.modalMaxWidth,
+    alignSelf: 'center',
+  },
 });

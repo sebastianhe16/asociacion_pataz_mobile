@@ -3,7 +3,7 @@
     "name": "asociacion_pataz_mobile",
     "slug": "asociacion_pataz_mobile",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {

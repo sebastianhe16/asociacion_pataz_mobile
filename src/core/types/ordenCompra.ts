@@ -1,15 +1,30 @@
 export type PrioridadOrdenCompra = 'NORMAL' | 'ALTA' | 'URGENTE';
-export type EstadoOrdenCompra = 'PENDIENTE' | 'APROBADA' | 'RECHAZADA' | 'ATENDIDA';
-export type OrdenCompraSyncStatus = 'PENDING' | 'SYNCED';
+
+/**
+ * Estados del flujo de requerimientos de materiales.
+ * PENDIENTE → APROBADA / APROBADA_PARCIAL / RECHAZADA → DESPACHADA
+ */
+export type EstadoOrdenCompra =
+  | 'PENDIENTE'
+  | 'APROBADA'
+  | 'APROBADA_PARCIAL'
+  | 'RECHAZADA'
+  | 'DESPACHADA';
+
+export type ReviewDecisionOrdenCompra = 'APROBADA' | 'APROBADA_PARCIAL' | 'RECHAZADA';
+
+export type OrdenCompraSyncStatus = 'PENDING' | 'SYNCED' | 'ERROR' | 'CONFLICTO_STOCK';
 
 export interface OrdenCompraItem {
   insumoId: string | null;
   nombre: string;
   cantidad: number;
+  /** Cantidad aprobada por el ADMIN. Igual a cantidad si es aprobación total. */
+  cantidadAprobada?: number;
   unidad: string;
 }
 
-export interface OrdenCompra extends OrdenCompraSyncFields {
+export interface OrdenCompra {
   id: string;
   codigoOrden: string;
   proyectoId: string;
@@ -26,11 +41,7 @@ export interface OrdenCompra extends OrdenCompraSyncFields {
   aprobadoPorNombre: string | null;
   fechaRevision: string | null;
   observacionRevision: string | null;
-  fechaAtendida: string | null;
   fechaActualizacion: string;
-}
-
-interface OrdenCompraSyncFields {
   syncStatus: OrdenCompraSyncStatus;
 }
 

@@ -1,12 +1,15 @@
 export type RolUsuario =
-  | 'Coordinador Logístico de Campo'
-  | 'Especialista de Monitoreo y Evaluación'
-  | 'Especialista de Proyectos de Campo'
-  | 'Jefe de Almacenes'
-  | 'Administrador General / Aprobador';
+  | 'Administrador General / Aprobador'
+  | 'Operario de Campo';
 
 export type SedeAsignada = 'Lavasen' | 'Marañón' | 'Pataz' | 'Sede Central Pataz';
-export type RoleKey = 'ADMIN' | 'CAMPO' | 'LOGISTICA';
+
+/**
+ * Roles de la aplicación. El Administrador (ADMIN) gobierna, evalúa y
+ * audita; el Operario de Campo (OPERARIO) ejecuta el registro operativo
+ * en almacén, campo y recepción de aportes.
+ */
+export type RoleKey = 'ADMIN' | 'OPERARIO';
 
 export interface UsuarioApp {
   id: string;

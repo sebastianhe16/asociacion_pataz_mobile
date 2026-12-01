@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +11,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
@@ -17,13 +21,16 @@ import type {
   MotivoDiferenciaEntrega,
   WarehouseMovementRecord,
 } from '../core/types';
-import { colors, spacing } from '../core/theme';
+import { colors, spacing, layout } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import { InfoBanner, StepIndicator } from '../components/StepIndicator';
+import SignaturePad from '../components/SignaturePad';
 import {
   advanceShipmentTracking,
   type DeliveryVerificationInput,
   getWarehouseMovementDetails,
 } from '../database/db';
+import { persistEvidencePhoto } from '../services/warehouse/evidencePhotoService';
 import { useAuth } from '../services/auth/AuthProvider';
 import { useNetworkStatus } from '../services/sync/NetworkProvider';
 import { useSyncStatus } from '../services/sync/SyncProvider';
@@ -100,6 +107,7 @@ export default function TrackingEnvioModal({
   onClose,
   onUpdated,
 }: TrackingEnvioModalProps) {
+  const { isDesktop } = useResponsiveLayout();
   const { user } = useAuth();
   const { isOnline } = useNetworkStatus();
   const { synchronize } = useSyncStatus();
@@ -108,10 +116,18 @@ export default function TrackingEnvioModal({
   const [receivedAmount, setReceivedAmount] = useState('');
   const [differenceReason, setDifferenceReason] = useState<MotivoDiferenciaEntrega | null>(null);
   const [deliveryObservation, setDeliveryObservation] = useState('');
+  const [entregaLatitud, setEntregaLatitud] = useState<number | null>(null);
+  const [entregaLongitud, setEntregaLongitud] = useState<number | null>(null);
+  const [entregaFotoUri, setEntregaFotoUri] = useState<string | null>(null);
+  const [entregaFirmaSvg, setEntregaFirmaSvg] = useState<string | null>(null);
+  const [entregaReceptorNombre, setEntregaReceptorNombre] = useState('');
+  const [entregaReceptorDni, setEntregaReceptorDni] = useState('');
+  const [isCapturingGps, setIsCapturingGps] = useState(false);
+  const [isHandlingPhoto, setIsHandlingPhoto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
-  const canAdvance = user?.roleKey === 'ADMIN' || user?.roleKey === 'LOGISTICA';
+  const canAdvance = user?.roleKey === 'OPERARIO';
   const movementId = movement?.id;
 
   useEffect(() => {
@@ -164,6 +180,46 @@ export default function TrackingEnvioModal({
     && currentMovement !== null
     && receivedAmountValue < currentMovement.cantidad;
 
+  const captureEntregaGps = useCallback(async () => {
+    setIsCapturingGps(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        if (Platform.OS === 'web') {
+          setEntregaLatitud(-7.7852);
+          setEntregaLongitud(-77.5905);
+          return;
+        }
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({});
+      setEntregaLatitud(position.coords.latitude);
+      setEntregaLongitud(position.coords.longitude);
+    } catch {
+      if (Platform.OS === 'web') {
+        setEntregaLatitud(-7.7852);
+        setEntregaLongitud(-77.5905);
+      }
+    } finally {
+      setIsCapturingGps(false);
+    }
+  }, []);
+
+  const chooseEntregaFoto = useCallback(async () => {
+    setIsHandlingPhoto(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.65 });
+      if (!result.canceled) {
+        const asset = result.assets[0];
+        setEntregaFotoUri(await persistEvidencePhoto(asset.uri, asset.fileName));
+      }
+    } catch {
+      // silently ignore
+    } finally {
+      setIsHandlingPhoto(false);
+    }
+  }, []);
+
   async function advanceTracking() {
     if (!currentMovement || !user) {
       setError('No se pudo identificar el envío o la sesión actual.');
@@ -177,6 +233,12 @@ export default function TrackingEnvioModal({
           cantidadEntregada: receivedAmountValue,
           motivoDiferencia: hasDeliveryDifference ? differenceReason : null,
           observacionEntrega: hasDeliveryDifference ? deliveryObservation.trim() : null,
+          entregaLatitud,
+          entregaLongitud,
+          entregaFotoUri,
+          entregaFirmaSvgPaths: entregaFirmaSvg,
+          entregaReceptorNombre,
+          entregaReceptorDni,
         }
         : undefined;
       const updated = await advanceShipmentTracking(currentMovement.id, note, user, delivery);
@@ -224,7 +286,7 @@ export default function TrackingEnvioModal({
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -456,6 +518,83 @@ export default function TrackingEnvioModal({
                           />
                         </View>
                       )}
+
+                      {/* Acta de Entrega (PDF 2): evidencia en destino */}
+                      <View style={styles.entregaEvidenceSection}>
+                        <Text style={styles.evidenceSectionTitle}>Acta de Entrega · Evidencia en destino</Text>
+
+                        <Text style={styles.fieldLabel}>Responsable del proyecto / autoridad comunal *</Text>
+                        <TextInput
+                          accessibilityLabel="Nombre del responsable del proyecto"
+                          value={entregaReceptorNombre}
+                          onChangeText={setEntregaReceptorNombre}
+                          placeholder="Nombre completo de quien recibe"
+                          placeholderTextColor={colors.textSecondary}
+                          style={styles.receivedInput}
+                          autoCapitalize="words"
+                        />
+
+                        <Text style={styles.fieldLabel}>DNI del responsable *</Text>
+                        <TextInput
+                          accessibilityLabel="DNI del responsable del proyecto"
+                          value={entregaReceptorDni}
+                          onChangeText={(v) => setEntregaReceptorDni(v.replace(/\D/g, '').slice(0, 8))}
+                          placeholder="8 dígitos"
+                          placeholderTextColor={colors.textSecondary}
+                          style={styles.receivedInput}
+                          keyboardType="number-pad"
+                          maxLength={8}
+                        />
+
+                        <Text style={styles.fieldLabel}>GPS de destino</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void captureEntregaGps()}
+                          disabled={isCapturingGps}
+                          style={({ pressed }) => [styles.gpsButton, pressed && { opacity: 0.8 }]}
+                        >
+                          {isCapturingGps ? (
+                            <ActivityIndicator size="small" color={colors.primary} />
+                          ) : (
+                            <>
+                              <MaterialCommunityIcons name="crosshairs-gps" size={17} color={colors.primary} />
+                              <Text style={styles.gpsButtonText}>
+                                {entregaLatitud !== null
+                                  ? `${entregaLatitud.toFixed(5)}, ${entregaLongitud?.toFixed(5)}`
+                                  : 'Capturar GPS de destino'}
+                              </Text>
+                            </>
+                          )}
+                        </Pressable>
+
+                        <Text style={styles.fieldLabel}>Fotografía de recepción</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void chooseEntregaFoto()}
+                          disabled={isHandlingPhoto}
+                          style={({ pressed }) => [styles.gpsButton, pressed && { opacity: 0.8 }]}
+                        >
+                          {isHandlingPhoto ? (
+                            <ActivityIndicator size="small" color={colors.primary} />
+                          ) : (
+                            <>
+                              <MaterialCommunityIcons name="camera-outline" size={17} color={colors.primary} />
+                              <Text style={styles.gpsButtonText}>
+                                {entregaFotoUri ? 'Cambiar fotografía' : 'Adjuntar foto de recepción'}
+                              </Text>
+                            </>
+                          )}
+                        </Pressable>
+                        {entregaFotoUri && (
+                          <Image source={{ uri: entregaFotoUri }} style={styles.entregaPhoto} resizeMode="cover" />
+                        )}
+
+                        <Text style={styles.fieldLabel}>Firma del responsable *</Text>
+                        <SignaturePad
+                          value={entregaFirmaSvg}
+                          onChange={(paths) => setEntregaFirmaSvg(paths)}
+                        />
+                      </View>
                     </View>
                   ) : (
                     <TextInput
@@ -475,6 +614,9 @@ export default function TrackingEnvioModal({
                     disabled={isSaving
                       || (isFinalDelivery && (
                         !isReceivedAmountValid
+                        || !entregaReceptorNombre.trim()
+                        || !/^\d{8}$/.test(entregaReceptorDni)
+                        || !entregaFirmaSvg
                         || (hasDeliveryDifference && (!differenceReason || !deliveryObservation.trim()))
                       ))
                       || (!isFinalDelivery && !note.trim())}
@@ -756,6 +898,44 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentLight,
   },
   deliveredText: { color: colors.online, fontSize: 12, fontWeight: '800' },
+  /* Evidencia del Acta de Entrega (PDF 2) */
+  entregaEvidenceSection: {
+    gap: 10,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: '#F7F9F8',
+  },
+  evidenceSectionTitle: {
+    color: colors.primaryDark,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  gpsButton: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  gpsButtonText: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  entregaPhoto: {
+    width: '100%',
+    height: 130,
+    borderRadius: 10,
+    backgroundColor: colors.background,
+  },
   accessNote: { color: colors.textSecondary, fontSize: 11, lineHeight: 16 },
   errorText: {
     padding: 10,
@@ -763,5 +943,10 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: 11,
     backgroundColor: colors.dangerBackground,
+  },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: layout.modalMaxWidth,
+    alignSelf: 'center',
   },
 });

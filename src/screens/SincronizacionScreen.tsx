@@ -11,6 +11,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../core/theme';
+import { useResponsiveLayout } from '../core/responsive';
 import type { SyncLog, SyncQueueEntry } from '../core/types';
 import { getRecentSyncLogs } from '../database/db';
 import { useNetworkStatus } from '../services/sync/NetworkProvider';
@@ -30,12 +31,14 @@ function formatTimestamp(timestamp: string): string {
 }
 
 export default function SincronizacionScreen() {
+  const { isDesktop } = useResponsiveLayout();
   const { isOnline, serviceError: networkError } = useNetworkStatus();
   const {
     pendingCount,
     pendingMovementCount,
     pendingFieldCount,
     pendingOrderCount,
+    pendingAporteCount,
     queue,
     isQueueLoading,
     isSyncing,
@@ -104,7 +107,7 @@ export default function SincronizacionScreen() {
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
@@ -173,6 +176,13 @@ export default function SincronizacionScreen() {
             value={pendingOrderCount}
             tint="#FFF0DF"
             iconColor="#A85B12"
+          />
+          <CounterCard
+            icon="hand-heart-outline"
+            label="Aportes de inversores"
+            value={pendingAporteCount}
+            tint={colors.earthLight}
+            iconColor={colors.earth}
           />
         </View>
 
@@ -261,7 +271,7 @@ export default function SincronizacionScreen() {
             </Text>
           </View>
         ) : (
-          <View style={styles.queueList}>
+          <View style={[styles.queueList, isDesktop && styles.queueListDesktop]}>
             {queue.map((entry) => (
               <QueueCard key={`${entry.entityType}-${entry.id}`} entry={entry} />
             ))}
@@ -301,7 +311,7 @@ export default function SincronizacionScreen() {
             </Text>
           </View>
         ) : (
-          <View style={styles.queueList}>
+          <View style={[styles.queueList, isDesktop && styles.queueListDesktop]}>
             {recentLogs.map((log) => (
               <SyncLogCard key={log.id} log={log} />
             ))}
@@ -324,8 +334,9 @@ export default function SincronizacionScreen() {
 
 function SyncLogCard({ log }: { log: SyncLog }) {
   const isSuccessful = log.syncStatus === 'SUCCESS';
+  const { isDesktop } = useResponsiveLayout();
   return (
-    <View style={styles.queueCard}>
+    <View style={[styles.queueCard, isDesktop && styles.queueGridItem]}>
       <View
         style={[
           styles.queueCardIcon,
@@ -384,10 +395,11 @@ function CounterCard({ icon, label, value, tint, iconColor }: CounterCardProps) 
 }
 
 function QueueCard({ entry }: { entry: SyncQueueEntry }) {
+  const { isDesktop } = useResponsiveLayout();
   const hasError = entry.syncStatus === 'ERROR';
 
   return (
-    <View style={styles.queueCard}>
+    <View style={[styles.queueCard, isDesktop && styles.queueGridItem]}>
       <View style={styles.queueCardIcon}>
         <MaterialCommunityIcons
           name={getEntityIcon(entry.entityType)}
@@ -424,6 +436,9 @@ function getEntityIcon(entityType: SyncQueueEntry['entityType']) {
   if (entityType === 'ORDEN_COMPRA') {
     return 'file-document-outline';
   }
+  if (entityType === 'APORTE_EXTERNO') {
+    return 'hand-heart-outline';
+  }
   return 'clipboard-text-outline';
 }
 
@@ -434,12 +449,18 @@ function getEntityLabel(entityType: SyncQueueEntry['entityType']): string {
   if (entityType === 'ORDEN_COMPRA') {
     return 'ORDEN DE COMPRA';
   }
+  if (entityType === 'APORTE_EXTERNO') {
+    return 'APORTE DE INVERSOR';
+  }
   return 'FICHA DE CAMPO';
 }
 
 function getEntityColor(entityType: SyncQueueEntry['entityType']): string {
   if (entityType === 'MOVIMIENTO_ALMACEN') {
     return colors.primary;
+  }
+  if (entityType === 'APORTE_EXTERNO') {
+    return colors.accent;
   }
   return entityType === 'ORDEN_COMPRA' ? '#A85B12' : '#24647C';
 }
@@ -453,6 +474,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     paddingBottom: spacing.xl,
     gap: spacing.md,
+  },
+  contentDesktop: {
+    maxWidth: 1000,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
   },
   header: {
     flexDirection: 'row',
@@ -699,6 +726,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   queueList: { gap: 9 },
+  queueListDesktop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  queueGridItem: {
+    flexBasis: '48.5%',
+    flexGrow: 0,
+  },
   queueCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',

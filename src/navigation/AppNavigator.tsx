@@ -5,8 +5,11 @@ import { colors } from '../core/theme';
 import { Header } from '../components/Header';
 import { useSyncStatus } from '../services/sync/SyncProvider';
 import HomeScreen from '../screens/HomeScreen';
+import RequerimientosScreen from '../screens/RequerimientosScreen';
+import AportesScreen from '../screens/AportesScreen';
 import AlmacenesScreen from '../screens/AlmacenesScreen';
-import ProyectosCampoScreen from '../screens/ProyectosCampoScreen';
+import CampoScreen from '../screens/CampoScreen';
+import GobiernoScreen from '../screens/GobiernoScreen';
 import SincronizacionScreen from '../screens/SincronizacionScreen';
 import type { MainTabParamList } from './types';
 
@@ -24,12 +27,12 @@ export default function AppNavigator() {
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
-            minHeight: 62,
-            paddingTop: 6,
-            paddingBottom: 6,
+            minHeight: 58,
+            paddingTop: 4,
+            paddingBottom: 4,
             backgroundColor: colors.surface,
           },
-          tabBarLabelStyle: { fontSize: 12, fontWeight: '700' },
+          tabBarLabelStyle: { fontSize: 9.5, fontWeight: '700' },
         }}
       >
         <Tab.Screen
@@ -47,10 +50,38 @@ export default function AppNavigator() {
           }}
         />
         <Tab.Screen
+          name="Requerimientos"
+          component={RequerimientosScreen}
+          options={{
+            title: 'Requerim.',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialCommunityIcons
+                name="file-document-edit-outline"
+                color={String(color)}
+                size={size}
+              />
+            ),
+          }}
+        />
+        <Tab.Screen
+          name="Aportes"
+          component={AportesScreen}
+          options={{
+            title: 'Aportes',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialCommunityIcons
+                name="hand-heart-outline"
+                color={String(color)}
+                size={size}
+              />
+            ),
+          }}
+        />
+        <Tab.Screen
           name="Warehouses"
           component={AlmacenesScreen}
           options={{
-            title: 'Almacenes',
+            title: 'Almacén',
             tabBarIcon: ({ color, size }) => (
               <MaterialCommunityIcons name="warehouse" color={String(color)} size={size} />
             ),
@@ -58,7 +89,7 @@ export default function AppNavigator() {
         />
         <Tab.Screen
           name="Field"
-          component={ProyectosCampoScreen}
+          component={CampoScreen}
           options={{
             title: 'Campo',
             tabBarIcon: ({ color, size }) => (
@@ -71,10 +102,24 @@ export default function AppNavigator() {
           }}
         />
         <Tab.Screen
+          name="Gobierno"
+          component={GobiernoScreen}
+          options={{
+            title: 'Gobierno',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialCommunityIcons
+                name="shield-account-outline"
+                color={String(color)}
+                size={size}
+              />
+            ),
+          }}
+        />
+        <Tab.Screen
           name="Sync"
           component={SincronizacionScreen}
           options={{
-            title: 'Sincronizar',
+            title: 'Sync',
             tabBarBadge: pendingCount > 0 ? pendingCount : undefined,
             tabBarBadgeStyle: { backgroundColor: colors.offline, color: colors.onPrimary },
             tabBarIcon: ({ color, size }) => (

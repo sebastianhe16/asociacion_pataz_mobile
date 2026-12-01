@@ -13,7 +13,7 @@ import { colors, spacing } from '../core/theme';
 import { InfoBanner, StepIndicator } from '../components/StepIndicator';
 import {
   getPurchaseOrders,
-  markPurchaseOrderAttended,
+  markPurchaseOrderDispatched,
   reviewPurchaseOrder,
 } from '../database/db';
 import { useAuth } from '../services/auth/AuthProvider';
@@ -28,7 +28,8 @@ const ORDER_FILTERS: { value: OrderFilter; label: string }[] = [
   { value: 'TODAS', label: 'Todas' },
   { value: 'PENDIENTE', label: 'Pendientes' },
   { value: 'APROBADA', label: 'Aprobadas' },
-  { value: 'ATENDIDA', label: 'Atendidas' },
+  { value: 'APROBADA_PARCIAL', label: 'Parciales' },
+  { value: 'DESPACHADA', label: 'Despachadas' },
   { value: 'RECHAZADA', label: 'Rechazadas' },
 ];
 
@@ -71,7 +72,7 @@ export default function OrdenesCompraView({
   onStartDispatch,
 }: OrdenesCompraViewProps) {
   const { user } = useAuth();
-  const { refreshPendingCount, refreshTrigger, synchronize } = useSyncStatus();
+  const { refreshTrigger, synchronize } = useSyncStatus();
   const { isOnline } = useNetworkStatus();
   const [orders, setOrders] = useState<OrdenCompra[]>([]);
   const [filter, setFilter] = useState<OrderFilter>(initialFilter ?? 'TODAS');
@@ -154,16 +155,20 @@ export default function OrdenesCompraView({
     [filter, orders],
   );
 
-  async function handleReview(decision: 'APROBADA' | 'RECHAZADA', observation: string) {
+  async function handleReview(
+    decision: 'APROBADA' | 'APROBADA_PARCIAL' | 'RECHAZADA',
+    observation: string,
+    adjustedItems?: import('../core/types').OrdenCompraItem[],
+  ) {
     if (!selectedOrder || !user) {
-      throw new Error('No se pudo identificar la orden o la sesión actual.');
+      throw new Error('No se pudo identificar el requerimiento o la sesión actual.');
     }
-    await reviewPurchaseOrder(selectedOrder.id, decision, observation, user);
+    await reviewPurchaseOrder(selectedOrder.id, decision, observation, user, adjustedItems);
     if (isOnline) {
       await synchronize();
     }
     setSelectedOrder(null);
-    await Promise.all([loadOrders(), refreshPendingCount()]);
+    await loadOrders();
     onOrdersChanged();
   }
 
@@ -171,41 +176,45 @@ export default function OrdenesCompraView({
     if (!selectedOrder || !user) {
       throw new Error('No se pudo identificar la orden o la sesión actual.');
     }
-    await markPurchaseOrderAttended(selectedOrder.id, user);
+    await markPurchaseOrderDispatched(selectedOrder.id, user);
     if (isOnline) {
       await synchronize();
     }
     setSelectedOrder(null);
-    await Promise.all([loadOrders(), refreshPendingCount()]);
+    await loadOrders();
     onOrdersChanged();
   }
 
   async function handleCreated(message: string) {
     setIsCreating(false);
     setConfirmationMessage(message);
-    await Promise.all([loadOrders(), refreshPendingCount()]);
+    await loadOrders();
     onDeficitPrefillConsumed();
     onOrdersChanged();
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.scrollArea}
+      contentContainerStyle={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.heading}>
         <View style={styles.headingCopy}>
           <Text style={styles.eyebrow}>ABASTECIMIENTO</Text>
-          <Text style={styles.title}>Órdenes de compra</Text>
-          <Text style={styles.subtitle}>Requerimientos y flujo de aprobación por roles.</Text>
+          <Text style={styles.title}>Requerimientos de materiales</Text>
+          <Text style={styles.subtitle}>Solicitudes internas y flujo de aprobación por roles.</Text>
         </View>
       </View>
 
       <View style={styles.summaryRow}>
         <View style={styles.summaryCard}>
           <Text style={styles.summaryValue}>{orders.length}</Text>
-          <Text style={styles.summaryLabel}>Órdenes registradas</Text>
+          <Text style={styles.summaryLabel}>Requerimientos registrados</Text>
         </View>
         <View style={[styles.summaryCard, styles.pendingSummary]}>
           <Text style={[styles.summaryValue, styles.pendingValue]}>{pendingCount}</Text>
-          <Text style={styles.summaryLabel}>Pendientes de aprobación</Text>
+          <Text style={styles.summaryLabel}>Pendientes de evaluación</Text>
         </View>
       </View>
 
@@ -217,10 +226,10 @@ export default function OrdenesCompraView({
         />
       )}
 
-      {user?.roleKey === 'CAMPO' && (
+      {user?.roleKey === 'OPERARIO' && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Crear nueva orden de compra"
+          accessibilityLabel="Crear nuevo requerimiento de materiales"
           onPress={() => {
             onDeficitPrefillConsumed();
             setIsCreating(true);
@@ -228,7 +237,7 @@ export default function OrdenesCompraView({
           style={styles.createButton}
         >
           <MaterialCommunityIcons name="plus" size={20} color={colors.onPrimary} />
-          <Text style={styles.createButtonText}>Nueva orden de compra</Text>
+          <Text style={styles.createButtonText}>Nuevo requerimiento</Text>
         </Pressable>
       )}
 
@@ -272,7 +281,7 @@ export default function OrdenesCompraView({
       {isLoading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.primary} />
-          <Text style={styles.loadingText}>Cargando órdenes locales…</Text>
+          <Text style={styles.loadingText}>Cargando requerimientos locales…</Text>
         </View>
       ) : visibleOrders.length === 0 ? (
         <View style={styles.emptyState}>
@@ -280,10 +289,10 @@ export default function OrdenesCompraView({
             <MaterialCommunityIcons name="file-document-outline" size={25} color={colors.textSecondary} />
           </View>
           <Text style={styles.emptyTitle}>
-            {filter === 'TODAS' ? 'Aún no hay órdenes registradas' : `No hay órdenes ${filter.toLocaleLowerCase()}`}
+            {filter === 'TODAS' ? 'Aún no hay requerimientos registrados' : `No hay requerimientos ${filter.toLocaleLowerCase()}`}
           </Text>
           <Text style={styles.emptyCopy}>
-            {user?.roleKey === 'CAMPO'
+            {user?.roleKey === 'OPERARIO'
               ? 'Crea un requerimiento para iniciar el flujo de aprobación.'
               : 'Los requerimientos nuevos aparecerán aquí.'}
           </Text>
@@ -329,7 +338,7 @@ export default function OrdenesCompraView({
           }}
         />
       )}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -359,8 +368,8 @@ function OrderCard({ order, onPress }: { order: OrdenCompra; onPress: () => void
         </View>
         <StepIndicator
           compact
-          steps={['Solicitada', 'Aprobada', 'Atendida']}
-          currentStep={order.estado === 'ATENDIDA' ? 2 : order.estado === 'APROBADA' ? 1 : 0}
+          steps={['Solicitada', 'Aprobada', 'Despachada']}
+          currentStep={order.estado === 'DESPACHADA' ? 2 : order.estado === 'APROBADA' ? 1 : 0}
         />
         <View style={styles.priorityLabel}>
           <View style={[styles.priorityDot, order.prioridad === 'URGENTE' && styles.urgentDot]} />
@@ -387,19 +396,22 @@ function StatusPill({ status }: { status: EstadoOrdenCompra }) {
 const statusStyle: Record<EstadoOrdenCompra, object> = {
   PENDIENTE: { backgroundColor: colors.warningBackground },
   APROBADA: { backgroundColor: colors.accentLight },
+  APROBADA_PARCIAL: { backgroundColor: '#E4F1F5' },
   RECHAZADA: { backgroundColor: colors.dangerBackground },
-  ATENDIDA: { backgroundColor: '#E4F1F5' },
+  DESPACHADA: { backgroundColor: colors.accentLight },
 };
 
 const statusTextStyle: Record<EstadoOrdenCompra, object> = {
   PENDIENTE: { color: colors.offline },
   APROBADA: { color: colors.online },
+  APROBADA_PARCIAL: { color: '#24647C' },
   RECHAZADA: { color: colors.error },
-  ATENDIDA: { color: '#24647C' },
+  DESPACHADA: { color: colors.online },
 };
 
 const styles = StyleSheet.create({
-  container: { gap: 14 },
+  scrollArea: { flex: 1 },
+  container: { gap: 14, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headingCopy: { flex: 1, gap: 3 },
   eyebrow: { color: colors.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.7 },
